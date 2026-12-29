@@ -12,6 +12,7 @@ Developed with AI assistance.
 
 ```text
 client -> gateway (dnsmasq) -> adguard -> AdGuard Home (DoH over HTTP in the LAN)
+                                  |-> optional: second address of AGH
                                   `-> fallback: Quad9 over DoH
 ```
 
@@ -41,7 +42,7 @@ DNS and DHCP are interrupted for a few seconds because dnsmasq restarts.
 
 | Command | Effect |
 |---|---|
-| `install [-agh-url=http://IP:PORT] [-agh-ip=IP]` | Save settings, set up the service, activate it in dnsmasq |
+| `install [-agh-url=http://IP:PORT] [-agh-connect-ip=IP] [-agh-backup-url=URL]` | Save settings, set up the service, activate it in dnsmasq |
 | `uninstall` | Remove the service and the dnsmasq entry. The binary and config stay |
 | `start`, `stop`, `restart` | Control the service. After `stop`, DNS works as it did without adguard |
 | `activate`, `deactivate` | Only add or remove the dnsmasq entry. Lasts until the service starts again, use `auto_activate` to make it permanent |
@@ -51,7 +52,7 @@ DNS and DHCP are interrupted for a few seconds because dnsmasq restarts.
 | `discovered` | Devices with IP, MAC, number of queries and name from the DHCP leases, since the service started |
 | `cache-stats`, `cache-keys` | Show the cache |
 | `trace`, `arp`, `ndp`, `version`, `run` | Same as in the NextDNS CLI |
-| `check [-client-ip 10.0.2.50]` | Query AGH and the fallback once |
+| `check [-client-ip 10.0.2.50]` | Query AGH, the backup address and the fallback once |
 | `diagnose` | Find out in separate network namespaces with which options the dnsmasq of the device is stable. Does not affect the running system |
 | `trial br3` | Test with this network only, until Ctrl+C. The UniFi dnsmasq is not touched |
 
@@ -59,20 +60,36 @@ Config: `/data/adguard/adguard.conf`, see `adguard.conf.example`.
 
 ## HTTPS
 
-HTTP with an IP is enough for most home networks. To encrypt the connection to AGH, use a host name and also set the IP, because `adguard` cannot resolve the name itself:
+HTTP with an IP is enough for most home networks. To encrypt the connection to AGH, use a host name and also set the IP to connect to, because `adguard` cannot resolve the name itself:
 
 ```sh
-adguard install -agh-url=https://dns.example.com -agh-ip=<AGH IP>
+adguard install -agh-url=https://dns.example.com -agh-connect-ip=<IP>
 ```
 
-- `adguard` connects to `agh_ip` and verifies the certificate against the name in `agh_url`. Without a port in the URL, 443 is used.
-- The certificate has to be issued by a CA that the gateway trusts, for example Let's Encrypt. If it is invalid or expired, all queries go to Quad9 unfiltered.
+- `agh_connect_ip` is the IP that the name points to: with a reverse proxy the IP of the proxy, otherwise the IP of AGH. In version 0.5.0 it was called `agh_ip`, the old name still works.
+- `adguard` connects to this IP and verifies the certificate against the name in `agh_url`. Without a port in the URL, 443 is used.
+- The certificate has to be issued by a CA that the gateway trusts, for example Let's Encrypt. If it is invalid or expired, all queries go to Quad9 unfiltered, unless a [backup address](#backup-address) is set.
 - AGH can serve HTTPS itself (encryption settings) or run behind a reverse proxy. `http.doh.insecure_enabled` is only needed if the reverse proxy talks HTTP to AGH.
 - A reverse proxy has to pass on the `X-Real-IP` header it receives instead of overwriting it, and its IP has to be in `dns.trusted_proxies`. Otherwise AGH does not see the individual clients.
 
-Back to HTTP: `adguard config set agh_url=http://<AGH IP>:<PORT> agh_ip=`, then `adguard restart`.
+Back to HTTP: `adguard config set agh_url=http://<AGH IP>:<PORT> agh_connect_ip=`, then `adguard restart`.
+
+## Backup address
+
+If AGH runs behind a reverse proxy, an optional second address keeps the filters working when the proxy is down or its certificate has expired:
+
+```sh
+adguard config set agh-backup-url=http://<AGH IP>:<PORT>
+adguard restart
+```
+
+- The order is `agh_url`, `agh_backup_url`, Quad9. `adguard` returns to `agh_url` by itself.
+- The address has to contain an IP. It needs the [AGH settings](#requirements-in-adguard-home) for direct access, including the IP of the gateway in `dns.trusted_proxies`.
+- With `http://`, queries in the LAN are not encrypted while the backup is in use. Without a backup address, they go to Quad9 instead, encrypted but unfiltered.
 
 ## Behavior
+
+With a backup address, "AGH" in this table means both addresses: Quad9 is only used if neither works.
 
 | Situation | Reaction |
 |---|---|
@@ -116,7 +133,7 @@ The cache is off by default (`cache_size: 0`). AGH has its own cache, and with a
 ## Build and test
 
 ```sh
-CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w -X main.version=0.5.1" -o adguardhome-cli-linux-arm64 .
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w -X main.version=0.6.0" -o adguardhome-cli-linux-arm64 .
 go test -race ./...
 AGH_BIN=/path/AdGuardHome test/integration.sh   # root, real dnsmasq and AGH
 test/unifi.sh                                   # root, simulated UniFi gateway

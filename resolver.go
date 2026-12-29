@@ -16,23 +16,26 @@ const (
 	recheckDelay    = 500 * time.Millisecond
 )
 
-// resolver chooses between AGH and the fallback for every query.
+// resolver chooses between the ways to AGH and the fallback for every query.
 type resolver struct {
 	cfg      *config
-	agh      *doh
+	agh      []*doh // in the order of preference
 	fallback *doh
 	log      *slog.Logger
 	cache    *cache
 	clients  clients
 
-	down   atomic.Bool  // AGH is considered down
-	lastOK atomic.Int64 // last usable AGH answer, UnixNano
+	level  atomic.Int32 // index in agh that is in use, len(agh) = fallback
+	lastOK atomic.Int64 // last usable answer from agh[0], UnixNano
 	kick   chan struct{}
 }
 
-func newResolver(c *config, agh, fallback *doh, log *slog.Logger) *resolver {
+func newResolver(c *config, agh []*doh, fallback *doh, log *slog.Logger) *resolver {
 	return &resolver{cfg: c, agh: agh, fallback: fallback, log: log, cache: newCache(c.cacheSize, c.cacheMaxAge), kick: make(chan struct{}, 1)}
 }
+
+// down reports whether AGH is considered down in every way.
+func (r *resolver) down() bool { return int(r.level.Load()) >= len(r.agh) }
 
 // resolve answers q. It always returns a response.
 func (r *resolver) resolve(ctx context.Context, q *query) []byte {
@@ -43,10 +46,11 @@ func (r *resolver) resolve(ctx context.Context, q *query) []byte {
 	if resp := r.cache.get(q); resp != nil {
 		return resp
 	}
-	if !r.down.Load() {
-		resp, err := r.askAGH(ctx, q)
+	alive := false
+	for i := int(r.level.Load()); i < len(r.agh); i++ {
+		resp, err := r.askAGH(ctx, i, q)
 		if err == nil {
-			if rcodeOf(resp) != rcodeServFail {
+			if i == 0 && rcodeOf(resp) != rcodeServFail {
 				r.lastOK.Store(time.Now().UnixNano())
 			}
 			r.cache.put(q, resp)
@@ -59,10 +63,11 @@ func (r *resolver) resolve(ctx context.Context, q *query) []byte {
 		r.log.Debug("AdGuard Home query failed", "err", err)
 		r.requestCheck()
 		var status statusError
-		if errors.As(err, &status) && !r.down.Load() {
-			// AGH is alive. The health check decides whether this is an outage.
-			return q.reply(rcodeServFail)
-		}
+		alive = alive || errors.As(err, &status)
+	}
+	if alive && !r.down() {
+		// AGH is alive. The health check decides whether this is an outage.
+		return q.reply(rcodeServFail)
 	}
 	resp, err := r.askFallback(ctx, q)
 	if err != nil {
@@ -72,7 +77,7 @@ func (r *resolver) resolve(ctx context.Context, q *query) []byte {
 	return resp
 }
 
-func (r *resolver) askAGH(ctx context.Context, q *query) ([]byte, error) {
+func (r *resolver) askAGH(ctx context.Context, i int, q *query) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, r.cfg.aghTimeout)
 	defer cancel()
 
@@ -92,7 +97,7 @@ func (r *resolver) askAGH(ctx context.Context, q *query) ([]byte, error) {
 			suffix = "/" + clientID(mac.String())
 		}
 	}
-	return r.agh.exchange(ctx, q, suffix, hdr)
+	return r.agh[i].exchange(ctx, q, suffix, hdr)
 }
 
 func (r *resolver) askFallback(ctx context.Context, q *query) ([]byte, error) {
@@ -113,7 +118,8 @@ func (r *resolver) requestCheck() {
 
 // watch keeps checking AGH and switches over until ctx ends.
 func (r *resolver) watch(ctx context.Context) {
-	streak := 0 // consecutive checks that contradict the current state
+	streak := 0 // consecutive checks that ask for a switch to next
+	next := int32(0)
 	wait := time.Duration(0)
 	for {
 		kicked := false
@@ -129,21 +135,24 @@ func (r *resolver) watch(ctx context.Context) {
 		}
 		wait = r.cfg.healthInterval
 
-		down := r.down.Load()
+		level := r.level.Load()
 		// No check is needed while real queries succeed. This keeps the AGH query
 		// log clean.
-		if !kicked && !down && streak == 0 &&
+		if !kicked && level == 0 && streak == 0 &&
 			time.Since(time.Unix(0, r.lastOK.Load())) < r.cfg.healthInterval {
 			continue
 		}
 
-		err := r.check(ctx)
+		best, err := r.best(ctx)
 		if ctx.Err() != nil {
 			return
 		}
-		if (err != nil) == down {
+		if best == level {
 			streak = 0
 			continue
+		}
+		if best != next {
+			next, streak = best, 0
 		}
 		streak++
 		if streak < switchThreshold {
@@ -151,25 +160,43 @@ func (r *resolver) watch(ctx context.Context) {
 			continue
 		}
 		streak = 0
-		r.down.Store(!down)
-		if down {
+		r.level.Store(best)
+		for _, d := range r.agh[:best] {
+			d.client.CloseIdleConnections()
+		}
+		switch {
+		case best == 0:
 			r.log.Info("AdGuard Home is back, fallback ended")
-		} else {
-			r.agh.client.CloseIdleConnections()
+		case int(best) < len(r.agh):
+			r.log.Warn("agh_url is down, using agh_backup_url", "err", err)
+		default:
 			r.log.Warn("AdGuard Home is down, using fallback Quad9", "err", err)
 		}
 	}
 }
 
+// best returns the level that should be used, and why the ones before it are not.
+func (r *resolver) best(ctx context.Context) (int32, error) {
+	var errs []error
+	for i := range r.agh {
+		err := r.check(ctx, i)
+		if err == nil {
+			return int32(i), errors.Join(errs...)
+		}
+		errs = append(errs, err)
+	}
+	return int32(len(r.agh)), errors.Join(errs...)
+}
+
 var errAGHServFail = errors.New("AdGuard Home answers SERVFAIL while the fallback works")
 
-// check returns nil if AGH should be used.
-func (r *resolver) check(ctx context.Context) error {
+// check returns nil if agh[i] should be used.
+func (r *resolver) check(ctx context.Context, i int) error {
 	q, err := newQuery(r.cfg.healthDomain, typeA)
 	if err != nil {
 		return err
 	}
-	resp, err := r.askAGH(ctx, q)
+	resp, err := r.askAGH(ctx, i, q)
 	if errors.Is(err, errNoAnswer) {
 		return nil
 	}

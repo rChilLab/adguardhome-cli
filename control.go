@@ -31,8 +31,11 @@ func (c *controller) command(name string) (string, error) {
 		}
 		return "", c.in.setEnabled(name == "activate")
 	case "upstream":
-		if c.res.down.Load() {
+		if c.res.down() {
 			return fmt.Sprintf("Quad9 (https://%s/dns-query), AdGuard Home is down\n", quad9Name), nil
+		}
+		if c.res.level.Load() > 0 {
+			return fmt.Sprintf("AdGuard Home backup (%s), agh_url is down\n", c.res.cfg.aghBackupURL.Redacted()), nil
 		}
 		return fmt.Sprintf("AdGuard Home (%s)\n", c.res.cfg.aghURL.Redacted()), nil
 	case "discovered":

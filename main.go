@@ -209,10 +209,17 @@ func runCheck(ctx context.Context, res *resolver, clientIP string, out io.Writer
 		}
 	}
 	failed := false
-	for _, t := range []struct {
+	type target struct {
 		name string
 		ask  func(context.Context, *query) ([]byte, error)
-	}{{"AdGuard Home", res.askAGH}, {"Fallback", res.askFallback}} {
+	}
+	var targets []target
+	for i := range res.agh {
+		targets = append(targets, target{[]string{"AdGuard Home", "Backup"}[i], func(ctx context.Context, q *query) ([]byte, error) {
+			return res.askAGH(ctx, i, q)
+		}})
+	}
+	for _, t := range append(targets, target{"Fallback", res.askFallback}) {
 		start := time.Now()
 		resp, err := t.ask(ctx, q)
 		took := time.Since(start).Round(time.Millisecond)

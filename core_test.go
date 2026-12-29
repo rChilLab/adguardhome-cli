@@ -141,7 +141,7 @@ func start(t *testing.T, tweak func(*config), tlsAGH ...*httptest.Server) *env {
 	log := slog.New(slog.DiscardHandler)
 	agh := newAGH(cfg)
 	for _, s := range tlsAGH {
-		agh.client.Transport.(*http.Transport).TLSClientConfig = &tls.Config{
+		agh[0].client.Transport.(*http.Transport).TLSClientConfig = &tls.Config{
 			RootCAs: s.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs,
 		}
 	}
@@ -272,13 +272,13 @@ func TestFallbackAndReturn(t *testing.T) {
 	}
 	assertClean(t, got.body)
 
-	eventually(t, "switch to fallback", e.res.down.Load)
+	eventually(t, "switch to fallback", e.res.down)
 	e.agh.take()
 	if last(ask(t, "udp", e.addr, msg)) != 9 || find(e.agh.take(), "a.test") != nil {
 		t.Fatal("AGH queried although it is down")
 	}
 	e.agh.set(func() { e.agh.respond = nil })
-	eventually(t, "return to AGH", func() bool { return !e.res.down.Load() })
+	eventually(t, "return to AGH", func() bool { return !e.res.down() })
 	if last(ask(t, "udp", e.addr, msg)) != 1 {
 		t.Fatal("AGH not used after return")
 	}
@@ -297,7 +297,7 @@ func TestHangingAGH(t *testing.T) {
 	if last(ask(t, "udp", e.addr, clientQuery(t, "a.test", testIP, nil, 1232))) != 9 {
 		t.Fatal("no fallback on timeout")
 	}
-	eventually(t, "switch", e.res.down.Load)
+	eventually(t, "switch", e.res.down)
 }
 
 func TestDroppedByAGHIsNotAnOutage(t *testing.T) {
@@ -308,7 +308,7 @@ func TestDroppedByAGHIsNotAnOutage(t *testing.T) {
 		t.Errorf("rcode %d", rcodeOf(resp))
 	}
 	time.Sleep(700 * time.Millisecond)
-	if e.res.down.Load() || find(e.fb.take(), "a.test") != nil {
+	if e.res.down() || find(e.fb.take(), "a.test") != nil {
 		t.Error("blocked client got out through the fallback")
 	}
 }
@@ -316,21 +316,21 @@ func TestDroppedByAGHIsNotAnOutage(t *testing.T) {
 func TestHTTPErrorSwitches(t *testing.T) {
 	e := start(t, nil)
 	e.agh.set(func() { e.agh.respond = http.NotFound })
-	eventually(t, "switch on HTTP 404", e.res.down.Load)
+	eventually(t, "switch on HTTP 404", e.res.down)
 }
 
 func TestServFail(t *testing.T) {
 	t.Run("AGH upstreams dead", func(t *testing.T) {
 		e := start(t, nil)
 		e.agh.set(func() { e.agh.rcode = rcodeServFail })
-		eventually(t, "switch", e.res.down.Load)
+		eventually(t, "switch", e.res.down)
 	})
 	t.Run("internet dead", func(t *testing.T) {
 		e := start(t, nil)
 		e.agh.set(func() { e.agh.rcode = rcodeServFail })
 		e.fb.set(func() { e.fb.rcode = rcodeServFail })
 		time.Sleep(time.Second)
-		if e.res.down.Load() {
+		if e.res.down() {
 			t.Error("left AGH although the internet is down")
 		}
 	})
@@ -363,7 +363,7 @@ func TestAGHWithHostName(t *testing.T) {
 	for host, want := range map[string]byte{"example.com": 7, "wrong.test": 9} {
 		t.Run(host, func(t *testing.T) {
 			e := start(t, func(c *config) {
-				if err := errors.Join(c.set("agh_url", "https://"+host+":"+port), c.set("agh_ip", "127.0.0.1")); err != nil {
+				if err := errors.Join(c.set("agh_url", "https://"+host+":"+port), c.set("agh_connect_ip", "127.0.0.1")); err != nil {
 					t.Fatal(err)
 				}
 			}, srv)
@@ -375,12 +375,72 @@ func TestAGHWithHostName(t *testing.T) {
 				if got != nil {
 					t.Error("query sent in spite of a wrong certificate")
 				}
-				eventually(t, "switch to fallback", e.res.down.Load)
+				eventually(t, "switch to fallback", e.res.down)
 			} else if got == nil || got.realIP != "10.1.2.3" || got.host != host+":"+port {
 				t.Errorf("AGH saw %+v", got)
 			}
 		})
 	}
+}
+
+func TestBackup(t *testing.T) {
+	backup := &upstream{last: 5}
+	srv := httptest.NewServer(backup)
+	t.Cleanup(srv.Close)
+	e := start(t, func(c *config) {
+		if err := c.set("agh_backup_url", srv.URL); err != nil {
+			t.Fatal(err)
+		}
+	})
+	msg := clientQuery(t, "a.test", testIP, testMAC, 1232)
+	expect := func(what string, want byte) {
+		t.Helper()
+		if got := last(ask(t, "udp", e.addr, msg)); got != want {
+			t.Fatalf("%s: answer from %d", what, got)
+		}
+	}
+	level := func(want int32) func() bool { return func() bool { return e.res.level.Load() == want } }
+	dead := func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }
+	expect("all up", 1)
+	if find(backup.take(), "a.test") != nil {
+		t.Error("backup used without need")
+	}
+
+	// A reverse proxy without its backend answers with an HTTP error.
+	e.agh.set(func() {
+		e.agh.respond = func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) }
+	})
+	expect("first query with a broken reverse proxy", 5)
+	if got := find(backup.take(), "a.test"); got == nil || got.realIP != "10.1.2.3" {
+		t.Errorf("backup saw %+v", got)
+	}
+	e.agh.set(func() { e.agh.respond = dead })
+	expect("agh_url dead", 5)
+	eventually(t, "switch to backup", level(1))
+	e.agh.take()
+	expect("on backup", 5)
+	if find(e.agh.take(), "a.test") != nil {
+		t.Error("agh_url queried although it is down")
+	}
+	if find(e.fb.take(), "a.test") != nil {
+		t.Error("query sent to Quad9 although the backup works")
+	}
+
+	// A blocked client stays blocked on the backup.
+	backup.set(func() { backup.respond = func(http.ResponseWriter, *http.Request) {} })
+	if rc := rcodeOf(ask(t, "udp", e.addr, msg)); rc != rcodeRefused {
+		t.Errorf("blocked client: rcode %d", rc)
+	}
+
+	backup.set(func() { backup.respond = dead })
+	expect("both dead", 9)
+	eventually(t, "switch to Quad9", level(2))
+	backup.set(func() { backup.respond = nil })
+	eventually(t, "return to backup", level(1))
+	expect("backup is back", 5)
+	e.agh.set(func() { e.agh.respond = nil })
+	eventually(t, "return to agh_url", level(0))
+	expect("agh_url is back", 1)
 }
 
 func TestTruncation(t *testing.T) {
@@ -534,8 +594,9 @@ func TestConfig(t *testing.T) {
 		"", "agh_url: http://nas.local", "agh_url: ftp://1.2.3.4", "nonsense",
 		"agh_url: http://1.2.3.4\nlisten: 0.0.0.0:53", "agh_url: http://1.2.3.4\nreport_cleint_info: true",
 		"agh_url: http://1.2.3.4\nagh_timeout: 1h",
-		"agh_url: https://dns.example.com", "agh_url: https://dns.example.com\nagh_ip: nas",
-		"agh_url: https://1.2.3.4\nagh_ip: 1.2.3.4", "agh_url: https://\nagh_ip: 1.2.3.4",
+		"agh_url: http://1.2.3.4\nagh_backup_url: http://nas",
+		"agh_url: https://dns.example.com", "agh_url: https://dns.example.com\nagh_connect_ip: nas",
+		"agh_url: https://1.2.3.4\nagh_connect_ip: 1.2.3.4", "agh_url: https://\nagh_connect_ip: 1.2.3.4",
 	} {
 		if _, err := parseConfig(strings.NewReader(bad)); err == nil {
 			t.Errorf("accepted: %q", bad)
