@@ -20,34 +20,38 @@ import (
 
 var version = "dev"
 
-const usage = `Usage: adguard <command> [arguments]
+const usage = `adguard sends the DNS queries of a UniFi gateway to AdGuard Home.
 
-The commands are:
+Usage: adguard <command> [arguments]
 
-    install         install service init on the system
-    uninstall       uninstall service init from the system
-    start           start installed service
-    stop            stop installed service
-    restart         restart installed service
-    status          return service status
-    log             show service logs
-    upgrade         upgrade the cli to the latest version
-    run             run the daemon
-    config          manage configuration
-    activate        setup the system to use AdGuard Home as a resolver
-    deactivate      restore the resolver configuration
-    discovered      display discovered clients
-    cache-stats     display cache statistics
-    cache-keys      dump the list of cached entries
-    trace           display a stack trace dump
-    arp             dump the ARP table
-    ndp             dump the NDP table
-    version         show current version
+Setup
+    install         save settings, create the service and hook into dnsmasq
+    uninstall       remove the service and the dnsmasq entry, keep the config
+    upgrade         look for a newer release and install it after asking
+    config          show or change settings
 
-Additional commands:
+Service
+    start           start the service
+    stop            stop the service, DNS works as it did without adguard
+    restart         restart the service, needed after config changes
+    activate        add the dnsmasq entry
+    deactivate      remove the dnsmasq entry, the service keeps running
+    run             run in the foreground, used by the service
 
+Information
+    status          state of the service and the current upstream
+    log             latest log entries, -f to follow
+    discovered      devices with IP, MAC, name and number of queries
+    cache-stats     size and hit rate of the cache
+    cache-keys      names and types in the cache
+    arp             IPv4 neighbors of the gateway
+    ndp             IPv6 neighbors of the gateway
+    trace           stacks of all goroutines, for troubleshooting
+    version         installed version
+
+Tests
     check           query AdGuard Home and the fallback once
-    trial           test with a single network, e.g. trial br3
+    trial           use adguard for a single network, e.g. trial br3
     diagnose        test dnsmasq options in an isolated environment
 `
 
