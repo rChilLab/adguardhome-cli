@@ -3,6 +3,8 @@
 DNS client for UniFi gateways and a self-hosted [AdGuard Home](https://github.com/AdguardTeam/AdGuardHome) (AGH), comparable to the NextDNS CLI. It forwards queries from dnsmasq to AGH over DoH, reports the IP of each client, and falls back to Quad9 if AGH is down. It only uses the Go standard library.
 
 > **Unofficial project.** It is not made, endorsed or supported by AdGuard, NextDNS, Ubiquiti or Quad9. All names and trademarks belong to their owners. It changes how DNS works on your gateway. Use it at your own risk, without any warranty.
+>
+> UniFi OS does not officially support this kind of integration. A firmware update can change or break it. If you contact Ubiquiti support, run `adguard uninstall` first.
 
 Tested on a UniFi Dream Machine Pro with UniFi OS 6.0.19.
 
