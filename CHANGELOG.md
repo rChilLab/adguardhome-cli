@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.1
+
+- Changed: `adguard status` only shows the WAN instances with `wan_instances: true`. Without it, a warning appears if DNS queries really bypass AdGuard Home.
+
 ## 0.8.0
 
 - New: devices without a DHCP name appear in AdGuard Home and in `adguard discovered` with their name from UniFi. See [Device names](https://github.com/rChilLab/adguardhome-cli#device-names).

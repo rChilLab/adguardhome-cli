@@ -173,6 +173,15 @@ func uninstall(in *integration, out io.Writer) error {
 	return nil
 }
 
+// bypassWarning is empty as long as no DNS queries go through the WAN instances.
+func bypassWarning(packets int64) string {
+	if packets == 0 {
+		return ""
+	}
+	return fmt.Sprintf("Warning, DNS queries bypass AdGuard Home through a policy-based route: %d packets\n"+
+		"  To include them: adguard config set wan-instances=true && adguard restart\n", packets)
+}
+
 func status(ctx context.Context, res *resolver, in *integration, out io.Writer) error {
 	yes := func(b bool) string {
 		if b {
@@ -192,10 +201,13 @@ func status(ctx context.Context, res *resolver, in *integration, out io.Writer) 
 	if up, err := callDaemon("upstream"); err == nil {
 		fmt.Fprintf(out, "Upstream:                   %s", up)
 	}
-	for _, i := range in.wanInstances() {
-		fmt.Fprintf(out, "WAN instance %-14s %s\n", i.name+":", map[bool]string{true: "active", false: "not active"}[in.loaded(i)])
+	if in.wan {
+		for _, i := range in.wanInstances() {
+			fmt.Fprintf(out, "WAN instance %-14s %s\n", i.name+":", map[bool]string{true: "active", false: "not active"}[in.loaded(i)])
+		}
+	} else {
+		fmt.Fprint(out, bypassWarning(bypassPackets()))
 	}
-	fmt.Fprintf(out, "DNS packets bypassing (WAN): %d\n", bypassPackets())
 	for _, s := range in.foreignServers() {
 		fmt.Fprintf(out, "Warning, additional upstream in dnsmasq: %s\n", s)
 	}

@@ -149,9 +149,11 @@ ok "entry comes back" 192.0.2.1 "$(wait_q c2 10.0.2 192.0.2.1 150)"
 
 echo "== stop and start"
 $A stop; ok "stop" 192.0.2.8 "$(q c2 10.0.2)"
+ok "status without WAN lines" 0 "$($A status | grep -c WAN)"
 echo 'wan_instances: true' >>/data/adguard/adguard.conf
 $A start; ok "start" 192.0.2.1 "$(wait_q c2 10.0.2 192.0.2.1)"
 sleep 1; ok "WAN instance active" 192.0.2.1 "$(ip netns exec c2 dig @10.0.2.1 -p 20201 +short +time=2 w.test)"
+ok "status shows the WAN instance" 1 "$($A status | grep -c '^WAN instance .* active$')"
 for i in 1 2 3; do kill -SEGV $(mainpid); sleep 5.5; done
 ok "crash loop: entry removed" "192.0.2.8 1" "$(wait_q c2 10.0.2 192.0.2.8 10) $(grep -c 'keeps restarting' $B/svc.log)"
 adguard activate; ok "activate afterwards" "0 192.0.2.1" "$? $(wait_q c2 10.0.2 192.0.2.1 10)"

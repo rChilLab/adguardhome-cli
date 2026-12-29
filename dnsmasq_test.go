@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -24,5 +25,14 @@ func TestCountRedirects(t *testing.T) {
 `
 	if n := countRedirects(rules); n != 7 {
 		t.Errorf("%d", n)
+	}
+}
+
+func TestBypassWarning(t *testing.T) {
+	if got := bypassWarning(0); got != "" {
+		t.Errorf("no packets: %q", got)
+	}
+	if got := bypassWarning(7); !strings.HasPrefix(got, "Warning, ") || !strings.Contains(got, "7 packets") {
+		t.Errorf("7 packets: %q", got)
 	}
 }
