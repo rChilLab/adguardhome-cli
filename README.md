@@ -1,0 +1,109 @@
+# adguardhome-cli
+
+DNS client for UniFi gateways and a self-hosted [AdGuard Home](https://github.com/AdguardTeam/AdGuardHome) (AGH), comparable to the NextDNS CLI. It forwards queries from dnsmasq to AGH over DoH, reports the IP of each client, and falls back to Quad9 if AGH is down. It only uses the Go standard library.
+
+> **Unofficial project.** It is not made, endorsed or supported by AdGuard, NextDNS, Ubiquiti or Quad9. All names and trademarks belong to their owners. It changes how DNS works on your gateway. Use it at your own risk, without any warranty.
+
+Tested on a UniFi Dream Machine Pro with UniFi OS 6.0.19.
+
+```text
+client -> gateway (dnsmasq) -> adguard -> AdGuard Home (DoH over HTTP in the LAN)
+                                  `-> fallback: Quad9 over DoH
+```
+
+## Requirements in AdGuard Home
+
+- `http.doh.insecure_enabled: true`, so that AGH accepts DoH over HTTP. Do not expose this port to the internet.
+- The IP of the gateway in `dns.trusted_proxies`, so that AGH uses the reported client IP.
+- The upstreams of AGH must not point to the gateway.
+
+## Installation
+
+Run this as root on the gateway:
+
+```sh
+mkdir -p /data/adguard && cd /data/adguard
+curl -fLO https://github.com/rChilLab/adguardhome-cli/releases/latest/download/adguardhome-cli-linux-arm64
+curl -fLO https://github.com/rChilLab/adguardhome-cli/releases/latest/download/SHA256SUMS
+sha256sum -c SHA256SUMS && mv adguardhome-cli-linux-arm64 adguard && chmod 755 adguard
+/data/adguard/adguard install -agh-url=http://<AGH IP>:3053
+```
+
+DNS and DHCP are interrupted for a few seconds because dnsmasq restarts.
+
+## Commands
+
+| Command | Effect |
+|---|---|
+| `install [-agh-url=http://IP:3053]` | Save settings, set up the service, activate it in dnsmasq |
+| `uninstall` | Remove the service and the dnsmasq entry. The binary and config stay |
+| `start`, `stop`, `restart` | Control the service. After `stop`, DNS works as it did without adguard |
+| `activate`, `deactivate` | Only add or remove the dnsmasq entry. Lasts until the service starts again, use `auto_activate` to make it permanent |
+| `status`, `log [-f]` | State and log |
+| `config [list]`, `config set key=value`, `config edit` | Show or change the config, then `restart` |
+| `upgrade [<file>]` | Latest version from the GitHub releases of `upgrade_repo`, or a local file |
+| `discovered` | Devices with IP, MAC, number of queries and name from the DHCP leases, since the service started |
+| `cache-stats`, `cache-keys` | Show the cache |
+| `trace`, `arp`, `ndp`, `version`, `run` | Same as in the NextDNS CLI |
+| `check [-client-ip 10.0.2.50]` | Query AGH and the fallback once |
+| `diagnose` | Find out in separate network namespaces with which options the dnsmasq of the device is stable. Does not affect the running system |
+| `trial br3` | Test with this network only, until Ctrl+C. The UniFi dnsmasq is not touched |
+
+Config: `/data/adguard/adguard.conf`, see `adguard.conf.example`.
+
+## Behavior
+
+| Situation | Reaction |
+|---|---|
+| Connection error or timeout with AGH | This query goes to Quad9 at once, a health check starts immediately |
+| 2 failed checks in a row | All queries go to Quad9 |
+| 2 successful checks in a row | Back to AGH |
+| AGH answers SERVFAIL, Quad9 works | Counts as an outage |
+| AGH and Quad9 answer SERVFAIL (no internet) | Stays with AGH, internal rewrites keep working |
+| AGH drops the query (blocked client) | REFUSED, no fallback |
+| AGH returns an HTTP error | SERVFAIL until the health check switches over |
+| Reverse lookup of a private IP | NXDOMAIN, never forwarded |
+
+- A newly built message without EDNS options is forwarded. The IP and MAC only go to AGH, by header and path, and never to Quad9.
+- There is no list of networks or VLANs. New VLANs work automatically.
+- There is no health check while AGH answers real queries. This keeps the query log small.
+
+## Cache
+
+The cache is off by default (`cache_size: 0`). AGH has its own cache, and with a cache in the client, repeated queries would be missing from the AGH query log. The cache is separated by device and only contains answers from AGH.
+
+## Integration into dnsmasq (UniFi OS)
+
+- Entry: `/run/dnsmasq.dhcp.conf.d/adguard.conf`. dnsmasq is then terminated and UniFi restarts it.
+- `dnsmasq --test` validates the config first. If dnsmasq does not restart or stops answering, the entry is removed again.
+- `install` first tests dnsmasq with the entry in isolation and aborts if it crashes.
+- The entry is checked every 5 seconds and added again if it is missing.
+- If dnsmasq restarts 3 times in 2 minutes with an unchanged UniFi config, the entry is removed. The next attempt follows after 5 minutes, then at increasing intervals.
+- If the service fails to start 5 times in 60 seconds, `adguard-rescue.service` removes the entry.
+- After a reboot, `/run` is empty. The service waits for dnsmasq and then adds the entry.
+- No `cache-size` in the entry: UniFi already sets it, and dnsmasq does not start if it appears twice. dnsmasq does not cache answers with `add-subnet` anyway.
+- `wan_instances: true` also integrates into the per-WAN instances (policy-based routes). Without it, `status` and the log show if queries bypass AGH there.
+
+## Known limitations
+
+- It has not been tested whether the service survives a firmware update. If it does not, run `/data/adguard/adguard install` again.
+- The dnsmasq of UniFi OS 6.0.19 crashes on queries without the Ubiquiti option `bind-to-device`. `main.conf` sets it, and so does `trial`.
+- If AGH takes longer than `agh_timeout`, Quad9 answers this one query unfiltered.
+- `upgrade` only supports public repositories.
+- dnsmasq before 2.92 only adds the MAC to TCP queries once it knows the client from UDP. The ARP table is used instead, which only contains IPv4. The ClientID can be missing over IPv6 in this case, the IP is still reported.
+
+## Build and test
+
+```sh
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w -X main.version=0.4.0" -o adguardhome-cli-linux-arm64 .
+go test -race ./...
+AGH_BIN=/path/AdGuardHome test/integration.sh   # root, real dnsmasq and AGH
+test/unifi.sh                                   # root, simulated UniFi gateway
+PART=3 test/unifi.sh                            # simulated reboot
+```
+
+A release for `upgrade` needs the files `adguardhome-cli-linux-arm64` and `SHA256SUMS`.
+
+## License
+
+[MIT](LICENSE). See also [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

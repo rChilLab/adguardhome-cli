@@ -1,0 +1,28 @@
+# AdGuard Home as an IP address. The path /dns-query is added automatically.
+agh_url: http://192.168.1.10:3053
+
+# Address that dnsmasq forwards to (loopback only).
+listen: 127.0.0.1:5354
+
+# Report the client IP to AdGuard Home as X-Real-IP.
+report_client_info: true
+
+# Report the MAC as ClientID, e.g. aa-bb-cc-dd-ee-ff.
+client_id_from_mac: false
+
+agh_timeout: 2s
+health_interval: 10s
+health_domain: dns.quad9.net
+
+# Activate the dnsmasq integration when the service starts.
+auto_activate: true
+
+# Also integrate into the per-WAN dnsmasq instances (policy-based routes).
+wan_instances: false
+
+# Cache per device, e.g. 10MB. 0 = off.
+cache_size: 0
+cache_max_age: 5m
+
+# GitHub repository for "adguard upgrade", <owner>/<repo>.
+upgrade_repo: rChilLab/adguardhome-cli

@@ -1,0 +1,79 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+func TestUpdateSettings(t *testing.T) {
+	old := "# NAS\nagh_url: http://10.0.0.1:3053\ncache_size: 0\n"
+	got, err := updateSettings(old, []string{"-cache-size=10MB", "wan_instances=true"})
+	if want := "# NAS\nagh_url: http://10.0.0.1:3053\ncache_size: 10MB\nwan_instances: true\n"; err != nil || got != want {
+		t.Errorf("%q %v", got, err)
+	}
+	for _, bad := range []string{"cache_size=lots", "nonsense=1", "cache_size", "agh_url=http://nas", "upgrade_repo=http://x/y", "listen=127.0.0.1:1\nx: y"} {
+		if _, err := updateSettings(old, []string{bad}); err == nil {
+			t.Errorf("accepted: %q", bad)
+		}
+	}
+	path := filepath.Join(t.TempDir(), "x", "c.conf")
+	if err := setConfig(path, []string{"agh_url=http://10.0.0.1"}); err != nil {
+		t.Fatal(err)
+	}
+	c, err := loadConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := parseConfig(strings.NewReader(c.String())); err != nil {
+		t.Errorf("config list output not readable: %v", err)
+	}
+}
+
+func TestFetchRelease(t *testing.T) {
+	bin, sums := "new binary", ""
+	mux := http.NewServeMux()
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	mux.HandleFunc("/repos/o/r/releases/latest", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintf(w, `{"tag_name":"v2.0","assets":[{"name":"adguardhome-cli-linux-%s","browser_download_url":"%s/bin"},{"name":"SHA256SUMS","browser_download_url":"%s/sums"}]}`, runtime.GOARCH, srv.URL, srv.URL)
+	})
+	mux.HandleFunc("/bin", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, bin) })
+	mux.HandleFunc("/sums", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, sums) })
+	old := githubAPI
+	githubAPI = srv.URL
+	defer func() { githubAPI = old }()
+
+	sums = fmt.Sprintf("%x  adguardhome-cli-linux-%s\n", sha256.Sum256([]byte(bin)), runtime.GOARCH)
+	if b, err := fetchRelease(context.Background(), "o/r", "1.0"); err != nil || string(b) != bin {
+		t.Errorf("%q %v", b, err)
+	}
+	if b, err := fetchRelease(context.Background(), "o/r", "2.0"); err != nil || b != nil {
+		t.Errorf("current version: %q %v", b, err)
+	}
+	bin = "tampered"
+	if _, err := fetchRelease(context.Background(), "o/r", "1.0"); err == nil {
+		t.Error("accepted a wrong checksum")
+	}
+}
+
+func TestReplaceBinary(t *testing.T) {
+	exe := filepath.Join(t.TempDir(), "adguard")
+	os.WriteFile(exe, []byte("old"), 0o755)
+	if _, err := replaceBinary(exe, []byte("#!/bin/sh\nexit 1\n")); err == nil {
+		t.Error("accepted a broken binary")
+	}
+	if _, err := replaceBinary(exe, []byte("#!/bin/sh\necho adguard version 9\n")); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(exe + ".old"); string(b) != "old" {
+		t.Errorf("backup: %q", b)
+	}
+}
