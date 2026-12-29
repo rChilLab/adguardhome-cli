@@ -1,0 +1,15 @@
+# Changelog
+
+## 0.6.0
+
+- New: optional `agh_backup_url`, a second address of AdGuard Home that is used before Quad9. See [Backup address](https://github.com/rChilLab/adguardhome-cli#backup-address).
+- New: `adguard status` shows the URL of the current upstream.
+- Changed: `agh_ip` is now called `agh_connect_ip`. The old name still works.
+
+## 0.5.0
+
+- New: HTTPS with a host name. See [HTTPS](https://github.com/rChilLab/adguardhome-cli#https).
+
+## 0.4.0
+
+- First public release.

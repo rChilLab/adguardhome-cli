@@ -1,0 +1,84 @@
+# Tests every pull request and every push to main. If main contains a VERSION
+# without a release, it is built and published as v<VERSION>.
+# No third-party actions are used. Go is downloaded by the go command, which
+# verifies its checksum.
+name: Test and release
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+env:
+  GOTOOLCHAIN: go1.27.5
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - &checkout
+        name: Check out
+        run: |
+          git init -q .
+          git fetch -q --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - name: Check version and release notes
+        id: version
+        run: |
+          version=$(cat VERSION)
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          grep -qxF "## $version" CHANGELOG.md
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+      - name: Unit tests
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test -race ./...
+      - name: Simulated UniFi gateway
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq dnsmasq-base bind9-dnsutils iptables >/dev/null
+          pids=()
+          for part in 1 2 3; do
+            sudo env PATH="$PATH" GOTOOLCHAIN="$GOTOOLCHAIN" PART=$part test/unifi.sh >"$RUNNER_TEMP/part$part.log" 2>&1 &
+            pids+=($!)
+          done
+          failed=0
+          for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+          cat "$RUNNER_TEMP"/part?.log
+          exit $failed
+
+  release:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # create the tag and the release
+    concurrency: release
+    env:
+      VERSION: ${{ needs.test.outputs.version }}
+    steps:
+      - *checkout
+      - name: Build and publish if the version is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "v$VERSION is already released."
+            exit 0
+          fi
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -buildvcs=false \
+            -ldflags "-s -w -X main.version=$VERSION" -o adguardhome-cli-linux-arm64 .
+          sha256sum adguardhome-cli-linux-arm64 | tee SHA256SUMS
+          awk -v h="## $VERSION" '$0 == h {on = 1; next} /^## / {on = 0} on' CHANGELOG.md >notes.md
+          printf '\nUpdate with `adguard upgrade`. Unofficial project, no warranty.\n' >>notes.md
+          # Published only after both files are uploaded.
+          gh release create "v$VERSION" adguardhome-cli-linux-arm64 SHA256SUMS \
+            --target "$GITHUB_SHA" --title "v$VERSION" --notes-file notes.md --latest

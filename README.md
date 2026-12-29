@@ -133,14 +133,14 @@ The cache is off by default (`cache_size: 0`). AGH has its own cache, and with a
 ## Build and test
 
 ```sh
-CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w -X main.version=0.6.0" -o adguardhome-cli-linux-arm64 .
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=$(cat VERSION)" -o adguardhome-cli-linux-arm64 .
 go test -race ./...
 AGH_BIN=/path/AdGuardHome test/integration.sh   # root, real dnsmasq and AGH
 test/unifi.sh                                   # root, simulated UniFi gateway
 PART=3 test/unifi.sh                            # simulated reboot
 ```
 
-A release for `upgrade` needs the files `adguardhome-cli-linux-arm64` and `SHA256SUMS`.
+To release a new version, raise the number in `VERSION` and add a section to `CHANGELOG.md`. After the merge to `main`, a [workflow](.github/workflows/release.yml) runs the tests, builds the binary and publishes the release with the files that `upgrade` needs: `adguardhome-cli-linux-arm64` and `SHA256SUMS`. Without a new number, nothing is released.
 
 ## License
 
