@@ -51,6 +51,9 @@ func (s *server) serve(ctx context.Context) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	var wg sync.WaitGroup
 	wg.Go(func() { s.res.watch(ctx) })
+	if s.res.cfg.unifiNames {
+		wg.Go(func() { s.res.names.run(ctx, s.log) })
+	}
 	wg.Go(func() { cancel(s.serveUDP(ctx)) })
 	wg.Go(func() { cancel(s.serveTCP(ctx)) })
 	<-ctx.Done()

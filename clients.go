@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"net/netip"
 	"os"
 	"slices"
@@ -50,26 +51,46 @@ func (c *clients) note(q *query) {
 	e.last = time.Now()
 }
 
-func (c *clients) String() string {
-	names := leaseNames()
+// mac returns the MAC that dnsmasq has reported for ip, or "".
+func (c *clients) mac(ip netip.Addr) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	ips := make([]netip.Addr, 0, len(c.seen))
-	for ip := range c.seen {
-		ips = append(ips, ip)
+	if e := c.seen[ip]; e != nil {
+		return e.mac
 	}
-	slices.SortFunc(ips, netip.Addr.Compare)
+	return ""
+}
+
+// list shows all devices. The names come from DHCP or, if missing there, from
+// deviceName.
+func (c *clients) list(deviceName func(netip.Addr) string) string {
+	names := leaseNames()
+	fromUnifi := map[netip.Addr]string{}
+	for _, ip := range c.ips() {
+		fromUnifi[ip] = deviceName(ip)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "%-39s %-17s %8s %-8s %s\n", "IP", "MAC", "QUERIES", "LAST", "NAME")
-	for _, ip := range ips {
+	for _, ip := range slices.SortedFunc(maps.Keys(c.seen), netip.Addr.Compare) {
 		e := c.seen[ip]
 		name := names[ip.String()]
 		if name == "" {
 			name = names[e.mac]
 		}
+		if name == "" {
+			name = fromUnifi[ip]
+		}
 		fmt.Fprintf(&sb, "%-39s %-17s %8d %-8s %s\n", ip, e.mac, e.queries, e.last.Format("15:04:05"), name)
 	}
 	return sb.String()
+}
+
+func (c *clients) ips() []netip.Addr {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Collect(maps.Keys(c.seen))
 }
 
 // leaseNames reads device names from the DHCP leases, by IP and by MAC.

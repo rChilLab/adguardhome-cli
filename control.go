@@ -39,7 +39,7 @@ func (c *controller) command(name string) (string, error) {
 		}
 		return fmt.Sprintf("AdGuard Home (%s)\n", c.res.cfg.aghURL.Redacted()), nil
 	case "discovered":
-		return c.res.clients.String(), nil
+		return c.res.clients.list(c.res.deviceName), nil
 	case "cache-stats":
 		return c.res.cache.stats(), nil
 	case "cache-keys":
