@@ -8,6 +8,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -45,21 +47,31 @@ func newDoH(url string, tr *http.Transport) *doh {
 	}}
 }
 
-// newAGH connects to agh_ip if it is set. The certificate is always verified against
-// the host in agh_url.
-func newAGH(c *config) *doh {
+// newAGH returns the ways to AGH in the order in which they are tried: agh_url and,
+// if set, agh_backup_url.
+func newAGH(c *config) []*doh {
+	agh := []*doh{newAGHClient(c.aghURL, c.aghConnectIP)}
+	if c.aghBackupURL != nil {
+		agh = append(agh, newAGHClient(c.aghBackupURL, netip.Addr{}))
+	}
+	return agh
+}
+
+// newAGHClient connects to ip if it is valid. The certificate is always verified
+// against the host in u.
+func newAGHClient(u *url.URL, ip netip.Addr) *doh {
 	d := &net.Dialer{KeepAlive: 15 * time.Second}
 	dial := d.DialContext
-	if c.aghIP.IsValid() {
+	if ip.IsValid() {
 		dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
 			_, port, err := net.SplitHostPort(addr)
 			if err != nil {
 				return nil, err
 			}
-			return d.DialContext(ctx, network, net.JoinHostPort(c.aghIP.String(), port))
+			return d.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
 		}
 	}
-	return newDoH(c.aghURL.String(), &http.Transport{
+	return newDoH(u.String(), &http.Transport{
 		DialContext:         dial,
 		TLSHandshakeTimeout: 2 * time.Second,
 		MaxIdleConnsPerHost: 64,

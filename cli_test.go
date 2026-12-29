@@ -26,11 +26,17 @@ func TestUpdateSettings(t *testing.T) {
 	}
 	// To a host name and back.
 	named, err := updateSettings(old, []string{"-agh-url=https://dns.example.com", "-agh-ip=10.0.0.1"})
-	if err != nil || !strings.Contains(named, "agh_url: https://dns.example.com\n") || !strings.HasSuffix(named, "agh_ip: 10.0.0.1\n") {
+	if err != nil || !strings.Contains(named, "agh_url: https://dns.example.com\n") || !strings.HasSuffix(named, "agh_connect_ip: 10.0.0.1\n") {
 		t.Errorf("%q %v", named, err)
 	}
-	if _, err := updateSettings(named, []string{"agh_url=http://10.0.0.1:3000", "agh_ip="}); err != nil {
+	if _, err := updateSettings(named, []string{"agh_url=http://10.0.0.1:3000", "agh_connect_ip="}); err != nil {
 		t.Error(err)
+	}
+	// A config of 0.5.0 keeps working, a change uses the new name.
+	old050 := "agh_url: https://dns.example.com\nagh_ip: 10.0.0.1\n"
+	got, err = updateSettings(old050, []string{"agh-connect-ip=10.0.0.2"})
+	if want := "agh_url: https://dns.example.com\nagh_connect_ip: 10.0.0.2\n"; err != nil || got != want {
+		t.Errorf("%q %v", got, err)
 	}
 	path := filepath.Join(t.TempDir(), "x", "c.conf")
 	if err := setConfig(path, []string{"agh_url=http://10.0.0.1"}); err != nil {
@@ -42,6 +48,34 @@ func TestUpdateSettings(t *testing.T) {
 	}
 	if _, err := parseConfig(strings.NewReader(c.String())); err != nil {
 		t.Errorf("config list output not readable: %v", err)
+	}
+}
+
+func TestUpstreamAddress(t *testing.T) {
+	for conf, want := range map[string]string{
+		"agh_url: http://10.0.0.1:3000": "AdGuard Home (http://10.0.0.1:3000/dns-query)\n",
+		"agh_url: https://dns.example.com\nagh_ip: 10.0.0.1\nagh_backup_url: http://10.0.0.2:3000": "AdGuard Home (https://dns.example.com/dns-query)\n",
+	} {
+		cfg, err := parseConfig(strings.NewReader(conf))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := &controller{res: newResolver(cfg, newAGH(cfg), nil, nil)}
+		if got, err := c.command("upstream"); err != nil || got != want {
+			t.Errorf("%q %v", got, err)
+		}
+		if cfg.aghBackupURL != nil {
+			c.res.level.Store(1)
+			want = "AdGuard Home backup (http://10.0.0.2:3000/dns-query), agh_url is down\n"
+			if got, err := c.command("upstream"); err != nil || got != want {
+				t.Errorf("%q %v", got, err)
+			}
+		}
+		c.res.level.Store(int32(len(c.res.agh)))
+		want = "Quad9 (https://dns.quad9.net/dns-query), AdGuard Home is down\n"
+		if got, err := c.command("upstream"); err != nil || got != want {
+			t.Errorf("%q %v", got, err)
+		}
 	}
 }
 

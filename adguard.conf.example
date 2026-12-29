@@ -2,7 +2,11 @@
 agh_url: http://192.168.1.10:3000
 
 # Only for a host name in agh_url, e.g. https://dns.example.com: IP address to connect to.
-# agh_ip: 192.168.1.10
+# With a reverse proxy, this is the IP of the proxy.
+# agh_connect_ip: 192.168.1.10
+
+# Optional second address of AdGuard Home (IP only), used before Quad9 if agh_url is down.
+# agh_backup_url: http://192.168.1.10:3000
 
 # Address that dnsmasq forwards to (loopback only).
 listen: 127.0.0.1:5354

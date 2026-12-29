@@ -17,7 +17,15 @@ func normalizeSetting(arg string) (key, val string, err error) {
 	if !ok || key == "" || strings.ContainsAny(val, "\r\n") {
 		return "", "", fmt.Errorf("%q: expected key=value", arg)
 	}
-	return strings.ReplaceAll(key, "-", "_"), val, nil
+	return currentName(strings.ReplaceAll(key, "-", "_")), val, nil
+}
+
+// currentName maps the names of older versions to the current ones.
+func currentName(key string) string {
+	if key == "agh_ip" {
+		return "agh_connect_ip"
+	}
+	return key
 }
 
 // updateSettings changes values in the config text and keeps comments.
@@ -30,7 +38,7 @@ func updateSettings(text string, args []string) (string, error) {
 		}
 		found := false
 		for i, l := range lines {
-			if k, _, ok := strings.Cut(l, ":"); ok && strings.TrimSpace(k) == key {
+			if k, _, ok := strings.Cut(l, ":"); ok && currentName(strings.TrimSpace(k)) == key {
 				lines[i], found = key+": "+val, true
 			}
 		}
