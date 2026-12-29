@@ -155,6 +155,7 @@ echo "== HTTPS with a host name"
 $A install -agh-url=https://agh.test -agh-ip=10.0.0.10; ok "install with host name" 0 $?
 ok "AGH over HTTPS" 192.0.2.3 "$(wait_q c2 10.0.2 192.0.2.3)"; q c3 10.0.3 tls.test >/dev/null
 ok "AGH sees client over HTTPS" 1 "$(grep -c '^tls.test.*realip="10.0.3.50"' $B/aghtls.log)"
+ok "status shows the address" 1 "$($A status | grep -c '^Upstream: .*(https://agh.test/dns-query)$')"
 $A config set agh_url=https://wrong.test >/dev/null; $A restart
 ok "wrong certificate: Quad9" 192.0.2.9 "$(wait_q c2 10.0.2 192.0.2.9)"
 $A config set agh_url=http://10.0.0.10:3000 agh_ip= >/dev/null; $A restart

@@ -45,7 +45,7 @@ DNS and DHCP are interrupted for a few seconds because dnsmasq restarts.
 | `uninstall` | Remove the service and the dnsmasq entry. The binary and config stay |
 | `start`, `stop`, `restart` | Control the service. After `stop`, DNS works as it did without adguard |
 | `activate`, `deactivate` | Only add or remove the dnsmasq entry. Lasts until the service starts again, use `auto_activate` to make it permanent |
-| `status`, `log [-f]` | State and log |
+| `status`, `log [-f]` | State with the URL of the current upstream, and log |
 | `config [list]`, `config set key=value`, `config edit` | Show or change the config, then `restart` |
 | `upgrade [<file>]` | Latest version from the GitHub releases of `upgrade_repo`, or a local file |
 | `discovered` | Devices with IP, MAC, number of queries and name from the DHCP leases, since the service started |
@@ -116,7 +116,7 @@ The cache is off by default (`cache_size: 0`). AGH has its own cache, and with a
 ## Build and test
 
 ```sh
-CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w -X main.version=0.5.0" -o adguardhome-cli-linux-arm64 .
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w -X main.version=0.5.1" -o adguardhome-cli-linux-arm64 .
 go test -race ./...
 AGH_BIN=/path/AdGuardHome test/integration.sh   # root, real dnsmasq and AGH
 test/unifi.sh                                   # root, simulated UniFi gateway

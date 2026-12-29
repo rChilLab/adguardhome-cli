@@ -45,6 +45,27 @@ func TestUpdateSettings(t *testing.T) {
 	}
 }
 
+func TestUpstreamAddress(t *testing.T) {
+	for conf, want := range map[string]string{
+		"agh_url: http://10.0.0.1:3000":                      "AdGuard Home (http://10.0.0.1:3000/dns-query)\n",
+		"agh_url: https://dns.example.com\nagh_ip: 10.0.0.1": "AdGuard Home (https://dns.example.com/dns-query)\n",
+	} {
+		cfg, err := parseConfig(strings.NewReader(conf))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := &controller{res: newResolver(cfg, nil, nil, nil)}
+		if got, err := c.command("upstream"); err != nil || got != want {
+			t.Errorf("%q %v", got, err)
+		}
+		c.res.down.Store(true)
+		want = "Quad9 (https://dns.quad9.net/dns-query), AdGuard Home is down\n"
+		if got, err := c.command("upstream"); err != nil || got != want {
+			t.Errorf("%q %v", got, err)
+		}
+	}
+}
+
 func TestFetchRelease(t *testing.T) {
 	bin, sums := "new binary", ""
 	mux := http.NewServeMux()
