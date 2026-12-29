@@ -39,7 +39,7 @@ bg inet quad9.log $W/fakedoh 9 :443 $W/c.pem $W/k.pem
 bg nas up.log dnsmasq -k -C /dev/null --port=5399 --no-resolv --no-hosts --address=/#/192.0.2.1 --user=root --pid-file=
 
 mkdir $W/agh; cat > $W/agh/AdGuardHome.yaml <<Y
-http: {address: 0.0.0.0:3053, doh: {insecure_enabled: true, routes: ['GET /dns-query','POST /dns-query','GET /dns-query/{ClientID}','POST /dns-query/{ClientID}']}}
+http: {address: 0.0.0.0:3000, doh: {insecure_enabled: true, routes: ['GET /dns-query','POST /dns-query','GET /dns-query/{ClientID}','POST /dns-query/{ClientID}']}}
 users: []
 dns:
   bind_hosts: [0.0.0.0]
@@ -56,7 +56,7 @@ schema_version: 35
 Y
 start_agh() { bg nas agh.log "$AGH_BIN" -w $W/agh -c $W/agh/AdGuardHome.yaml --no-check-update; AGH_PID=$LAST; }
 start_agh
-echo "agh_url: http://10.0.0.10:3053
+echo "agh_url: http://10.0.0.10:3000
 client_id_from_mac: ${CLIENT_ID:-false}" > $W/conf
 bg udm client.log env SSL_CERT_FILE=$W/c.pem $W/adguard run -config $W/conf
 CLIENT=$LAST
@@ -70,7 +70,7 @@ ok "UDP network 2" 192.0.2.1 "$(q c2 10.0.2 udp-two.test)"
 ok "TCP network 3" 192.0.2.1 "$(q c3 10.0.3 +tcp tcp-three.test)"
 link c4 br4 10.0.4 77
 ok "new VLAN without restart" 192.0.2.1 "$(q c4 10.0.4 new-vlan.test)"
-seen() { in_ns nas curl -s "http://127.0.0.1:3053/control/querylog?search=$1" |
+seen() { in_ns nas curl -s "http://127.0.0.1:3000/control/querylog?search=$1" |
   python3 -c 'import json,sys; d=json.load(sys.stdin)["data"]; print(d[0]["client"], d[0].get("client_id","")) if d else print("nothing")'; }
 mac() { [ "${CLIENT_ID:-}" = true ] && in_ns $1 cat /sys/class/net/eth0/address | tr : -; }
 ok "AGH sees IP of network 2" "10.0.2.50 $(mac c2)" "$(seen udp-two.test)"
@@ -92,7 +92,7 @@ in_ns nas ip link set eth0 up; in_ns nas ip route add default via 10.0.0.1 2>/de
 ok "return after NAS outage" 192.0.2.1 "$(until_ip 192.0.2.1)"
 
 # AGH blocks a client: it must not get out through the fallback.
-in_ns nas curl -s -H 'Content-Type: application/json' http://127.0.0.1:3053/control/access/set \
+in_ns nas curl -s -H 'Content-Type: application/json' http://127.0.0.1:3000/control/access/set \
   -d '{"allowed_clients":[],"disallowed_clients":["10.0.3.50"],"blocked_hosts":[]}'
 ok "blocked client stays blocked" "REFUSED" "$(in_ns c3 dig @10.0.3.1 +tries=1 +time=6 denied.test | grep -o REFUSED)"
 ok "other clients keep working" 192.0.2.1 "$(q c2 10.0.2 allowed.test)"

@@ -30,7 +30,7 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=dns.quad9.net \
   -addext subjectAltName=DNS:dns.quad9.net -keyout $B/k.pem -out $B/c.pem 2>/dev/null
 export SSL_CERT_FILE=$B/c.pem
 $B/fakedoh 9 9.9.9.9:443 $B/c.pem $B/k.pem >$B/quad9.log 2>&1 &
-$B/fakedoh 1 10.0.0.10:3053 >$B/agh.log 2>&1 &
+$B/fakedoh 1 10.0.0.10:3000 >$B/agh.log 2>&1 &
 # Upstream of the ISP, answers with .8
 dnsmasq -k -C /dev/null --listen-address=127.0.0.9 --bind-interfaces --no-resolv --no-hosts --address=/#/192.0.2.8 --user=root --pid-file= &
 
@@ -60,7 +60,7 @@ case $1 in
 esac
 S
 chmod +x $B/bin/systemctl
-A=/data/adguard/adguard; cp $B/adguard $A; $A config set agh_url=http://10.0.0.10:3053 cache-size=1MB >/dev/null
+A=/data/adguard/adguard; cp $B/adguard $A; $A config set agh_url=http://10.0.0.10:3000 cache-size=1MB >/dev/null
 cat >$B/bin/dnsmasq <<'S'
 #!/bin/bash
 # Like the dnsmasq of the gateway: knows bind-to-device and crashes without it.
@@ -105,7 +105,7 @@ echo "== diagnose"
 $A diagnose | tee $B/diag.log
 ok "diagnose finds crash" 1 "$(grep -c 'EXITED.*segmentation fault' $B/diag.log)"
 ok "install variant ok" 1 "$(grep -c 'as used by install *ok' $B/diag.log)"
-printf entry.conf >$B/crash; $A install -agh-url=http://10.0.0.10:3053 >/dev/null 2>$B/inst.log; ok "install refused" 1 $?
+printf entry.conf >$B/crash; $A install -agh-url=http://10.0.0.10:3000 >/dev/null 2>$B/inst.log; ok "install refused" 1 $?
 ok "reason given" 1 "$(grep -c 'not stable' $B/inst.log)"
 rm $B/crash
 ok "main not touched" "$P0 192.0.2.8" "$(mainpid) $(q c2 10.0.2)"
@@ -114,7 +114,7 @@ ok "no namespaces left" 0 "$(ip netns | grep -c diag)"
 fi
 if [ "${PART:-2}" = 2 ]; then
 echo "== install"
-$A install -agh-url=http://10.0.0.10:3053; ok "install" 0 $?
+$A install -agh-url=http://10.0.0.10:3000; ok "install" 0 $?
 ok "network 2" 192.0.2.1 "$(wait_q c2 10.0.2 192.0.2.1)"; ok "network 3" 192.0.2.1 "$(q c3 10.0.3 n3.test)"
 ok "AGH sees network 3" 1 "$(grep -c '^n3.test.*realip="10.0.3.50"' $B/agh.log)"
 ok "not sent to Quad9" 0 "$(grep -c '^n3.test' $B/quad9.log)"

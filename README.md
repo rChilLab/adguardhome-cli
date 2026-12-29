@@ -28,7 +28,7 @@ mkdir -p /data/adguard && cd /data/adguard
 curl -fLO https://github.com/rChilLab/adguardhome-cli/releases/latest/download/adguardhome-cli-linux-arm64
 curl -fLO https://github.com/rChilLab/adguardhome-cli/releases/latest/download/SHA256SUMS
 sha256sum -c SHA256SUMS && mv adguardhome-cli-linux-arm64 adguard && chmod 755 adguard
-/data/adguard/adguard install -agh-url=http://<AGH IP>:3053
+/data/adguard/adguard install -agh-url=http://<AGH IP>:<PORT>
 ```
 
 DNS and DHCP are interrupted for a few seconds because dnsmasq restarts.
@@ -37,7 +37,7 @@ DNS and DHCP are interrupted for a few seconds because dnsmasq restarts.
 
 | Command | Effect |
 |---|---|
-| `install [-agh-url=http://IP:3053]` | Save settings, set up the service, activate it in dnsmasq |
+| `install [-agh-url=http://IP:PORT]` | Save settings, set up the service, activate it in dnsmasq |
 | `uninstall` | Remove the service and the dnsmasq entry. The binary and config stay |
 | `start`, `stop`, `restart` | Control the service. After `stop`, DNS works as it did without adguard |
 | `activate`, `deactivate` | Only add or remove the dnsmasq entry. Lasts until the service starts again, use `auto_activate` to make it permanent |

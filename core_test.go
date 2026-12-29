@@ -490,8 +490,8 @@ func TestNegativeTTL(t *testing.T) {
 }
 
 func TestConfig(t *testing.T) {
-	c, err := parseConfig(strings.NewReader("# comment\nagh_url: http://[fd00::1]:3053 # NAS\nclient_id_from_mac: true\nagh_timeout: 1s\n"))
-	if err != nil || c.aghURL.String() != "http://[fd00::1]:3053/dns-query" || !c.clientIDFromMAC || c.aghTimeout != time.Second {
+	c, err := parseConfig(strings.NewReader("# comment\nagh_url: http://[fd00::1]:3000 # NAS\nclient_id_from_mac: true\nagh_timeout: 1s\n"))
+	if err != nil || c.aghURL.String() != "http://[fd00::1]:3000/dns-query" || !c.clientIDFromMAC || c.aghTimeout != time.Second {
 		t.Errorf("%+v %v", c, err)
 	}
 	for _, bad := range []string{

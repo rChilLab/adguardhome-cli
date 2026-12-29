@@ -14,9 +14,9 @@ import (
 )
 
 func TestUpdateSettings(t *testing.T) {
-	old := "# NAS\nagh_url: http://10.0.0.1:3053\ncache_size: 0\n"
+	old := "# NAS\nagh_url: http://10.0.0.1:3000\ncache_size: 0\n"
 	got, err := updateSettings(old, []string{"-cache-size=10MB", "wan_instances=true"})
-	if want := "# NAS\nagh_url: http://10.0.0.1:3053\ncache_size: 10MB\nwan_instances: true\n"; err != nil || got != want {
+	if want := "# NAS\nagh_url: http://10.0.0.1:3000\ncache_size: 10MB\nwan_instances: true\n"; err != nil || got != want {
 		t.Errorf("%q %v", got, err)
 	}
 	for _, bad := range []string{"cache_size=lots", "nonsense=1", "cache_size", "agh_url=http://nas", "upgrade_repo=http://x/y", "listen=127.0.0.1:1\nx: y"} {

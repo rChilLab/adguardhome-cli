@@ -1,5 +1,5 @@
 # AdGuard Home as an IP address. The path /dns-query is added automatically.
-agh_url: http://192.168.1.10:3053
+agh_url: http://192.168.1.10:3000
 
 # Address that dnsmasq forwards to (loopback only).
 listen: 127.0.0.1:5354
