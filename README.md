@@ -130,7 +130,7 @@ The cache is off by default (`cache_size: 0`). AGH has its own cache, and with a
 - If the service fails to start 5 times in 60 seconds, `adguard-rescue.service` removes the entry.
 - After a reboot, `/run` is empty. The service waits for dnsmasq and then adds the entry.
 - No `cache-size` in the entry: UniFi already sets it, and dnsmasq does not start if it appears twice. dnsmasq does not cache answers with `add-subnet` anyway.
-- `wan_instances: true` also integrates into the per-WAN instances (policy-based routes). Without it, `status` and the log show if queries bypass AGH there.
+- `wan_instances: true` also integrates into the per-WAN instances (policy-based routes). Without it, `status` and the log warn if queries bypass AGH there.
 
 ## Known limitations
 
