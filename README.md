@@ -48,7 +48,7 @@ DNS and DHCP are interrupted for a few seconds because dnsmasq restarts.
 | `activate`, `deactivate` | Only add or remove the dnsmasq entry. Lasts until the service starts again, use `auto_activate` to make it permanent |
 | `status`, `log [-f]` | State with the URL of the current upstream, and log |
 | `config [list]`, `config set key=value`, `config edit` | Show or change the config, then `restart` |
-| `upgrade [<file>]` | Latest version from the GitHub releases of `upgrade_repo`, or a local file |
+| `upgrade [-y] [<file>]` | Check the GitHub releases of `upgrade_repo` for a newer version and install it after asking. `-y` skips the question, for example in scripts. With a file, install that file |
 | `discovered` | Devices with IP, MAC, number of queries and name from the DHCP leases, since the service started |
 | `cache-stats`, `cache-keys` | Show the cache |
 | `trace`, `arp`, `ndp`, `version`, `run` | Same as in the NextDNS CLI |

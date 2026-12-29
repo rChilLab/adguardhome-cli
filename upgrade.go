@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -12,6 +13,8 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -52,9 +55,7 @@ func download(ctx context.Context, url string) ([]byte, error) {
 	return b, err
 }
 
-// fetchRelease downloads the latest binary and verifies its checksum. The result is
-// nil if that version is already installed.
-func fetchRelease(ctx context.Context, repo, current string) ([]byte, error) {
+func latestRelease(ctx context.Context, repo string) (*release, error) {
 	b, err := download(ctx, githubAPI+"/repos/"+repo+"/releases/latest")
 	if err != nil {
 		return nil, err
@@ -63,9 +64,35 @@ func fetchRelease(ctx context.Context, repo, current string) ([]byte, error) {
 	if err := json.Unmarshal(b, &rel); err != nil {
 		return nil, err
 	}
-	if strings.TrimPrefix(rel.Tag, "v") == current {
-		return nil, nil
+	if parseVersion(rel.version()) == nil {
+		return nil, fmt.Errorf("unexpected release tag %q", rel.Tag)
 	}
+	return &rel, nil
+}
+
+func (r *release) version() string { return strings.TrimPrefix(r.Tag, "v") }
+
+// parseVersion reads "1.2.3". The result is nil for anything else, such as "dev",
+// which makes it older than every release.
+func parseVersion(s string) []int {
+	parts := strings.Split(s, ".")
+	if len(parts) != 3 {
+		return nil
+	}
+	var v []int
+	for _, p := range parts {
+		n, err := strconv.ParseUint(p, 10, 31)
+		if err != nil {
+			return nil
+		}
+		v = append(v, int(n))
+	}
+	return v
+}
+
+// fetch downloads the binary and verifies its checksum.
+func (rel *release) fetch(ctx context.Context) ([]byte, error) {
+	var err error
 	name := "adguardhome-cli-linux-" + runtime.GOARCH
 	files := map[string][]byte{}
 	for _, a := range rel.Assets {
@@ -88,25 +115,68 @@ func fetchRelease(ctx context.Context, repo, current string) ([]byte, error) {
 	return nil, fmt.Errorf("checksum mismatch for %s", name)
 }
 
-// upgrade fetches the latest version or uses a local file.
-func upgrade(repo string, args []string, out io.Writer) error {
+// confirm asks on the terminal. Without a terminal it fails instead of waiting.
+func confirm(question string, out io.Writer) (bool, error) {
+	errNoAnswer := errors.New("no terminal to ask for confirmation, use: adguard upgrade -y")
+	if fi, err := os.Stdin.Stat(); err != nil || fi.Mode()&os.ModeCharDevice == 0 {
+		return false, errNoAnswer
+	}
+	fmt.Fprint(out, question, " [y/N] ")
+	answer, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	if err != nil && answer == "" {
+		fmt.Fprintln(out)
+		return false, errNoAnswer
+	}
+	answer = strings.ToLower(strings.TrimSpace(answer))
+	return answer == "y" || answer == "yes", nil
+}
+
+// checkRelease returns the binary of the latest release if it is newer than current
+// and ask agrees. Otherwise the result is nil.
+func checkRelease(repo, current string, ask func(string, io.Writer) (bool, error), out io.Writer) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	rel, err := latestRelease(ctx, repo)
+	if err != nil {
+		return nil, err
+	}
+	fmt.Fprintf(out, "Installed: %s\nLatest:    %s\n", current, rel.version())
+	if slices.Compare(parseVersion(rel.version()), parseVersion(current)) <= 0 {
+		fmt.Fprintln(out, "Already up to date.")
+		return nil, nil
+	}
+	fmt.Fprintf(out, "Changes:   https://github.com/%s/releases/tag/%s\n", repo, rel.Tag)
+	if ok, err := ask("Upgrade now? DNS is interrupted for a few seconds.", out); err != nil || !ok {
+		if err == nil {
+			fmt.Fprintln(out, "Nothing changed.")
+		}
+		return nil, err
+	}
+	ctx, cancel = context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	return rel.fetch(ctx)
+}
+
+// upgrade installs the latest release after asking, or a local file. With yes it
+// does not ask.
+func upgrade(repo string, args []string, yes bool, out io.Writer) error {
 	var b []byte
 	var err error
 	switch {
 	case len(args) == 1:
 		b, err = os.ReadFile(args[0])
 	case len(args) > 1:
-		err = errors.New("usage: adguard upgrade [<file>]")
+		err = errors.New("usage: adguard upgrade [-y] [<file>]")
 	case repo == "":
 		err = errors.New("no update source configured.\n" +
 			"  GitHub:     adguard config set upgrade_repo=<owner>/<repo>\n" +
 			"  local file: adguard upgrade <file>")
 	default:
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		defer cancel()
-		b, err = fetchRelease(ctx, repo, version)
-		if err == nil && b == nil {
-			fmt.Fprintln(out, "Already up to date:", version)
+		ask := confirm
+		if yes {
+			ask = func(string, io.Writer) (bool, error) { return true, nil }
+		}
+		if b, err = checkRelease(repo, version, ask, out); err == nil && b == nil {
 			return nil
 		}
 	}
