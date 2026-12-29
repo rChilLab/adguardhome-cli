@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.2
+
+- Changed: new help text, grouped by topic.
+- Changed: `THIRD_PARTY_NOTICES.md` links to the license of the NextDNS CLI instead of including it.
+
 ## 0.8.1
 
 - Changed: `adguard status` only shows the WAN instances with `wan_instances: true`. Without it, a warning appears if DNS queries really bypass AdGuard Home.
