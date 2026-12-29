@@ -6,6 +6,8 @@ DNS client for UniFi gateways and a self-hosted [AdGuard Home](https://github.co
 
 Tested on a UniFi Dream Machine Pro with UniFi OS 6.0.19.
 
+Developed with AI assistance.
+
 ```text
 client -> gateway (dnsmasq) -> adguard -> AdGuard Home (DoH over HTTP in the LAN)
                                   `-> fallback: Quad9 over DoH
