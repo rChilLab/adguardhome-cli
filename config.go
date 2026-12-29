@@ -23,6 +23,7 @@ var repoPattern = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`)
 type config struct {
 	listen          netip.AddrPort
 	aghURL          *url.URL
+	aghIP           netip.Addr // only set if aghURL contains a host name
 	reportClient    bool
 	clientIDFromMAC bool
 	wanInstances    bool
@@ -74,6 +75,14 @@ func parseConfig(r io.Reader) (*config, error) {
 	if c.aghURL == nil {
 		return nil, fmt.Errorf("agh_url is missing")
 	}
+	// A host name would have to be resolved by DNS, which means by ourselves.
+	_, err := netip.ParseAddr(c.aghURL.Hostname())
+	switch isName := err != nil; {
+	case isName && !c.aghIP.IsValid():
+		return nil, fmt.Errorf("agh_url contains a host name, so agh_ip has to be set to the IP address")
+	case !isName && c.aghIP.IsValid():
+		return nil, fmt.Errorf("agh_ip is only allowed if agh_url contains a host name, clear it with agh_ip=")
+	}
 	return c, nil
 }
 
@@ -88,6 +97,11 @@ func (c *config) set(key, val string) (err error) {
 		}
 	case "agh_url":
 		c.aghURL, err = parseAGHURL(val)
+	case "agh_ip":
+		c.aghIP = netip.Addr{}
+		if val != "" {
+			c.aghIP, err = netip.ParseAddr(val)
+		}
 	case "report_client_info":
 		c.reportClient, err = strconv.ParseBool(val)
 	case "client_id_from_mac":
@@ -152,7 +166,12 @@ func loadConfig(path string) (*config, error) {
 
 // String shows all effective values, including defaults.
 func (c *config) String() string {
+	aghIP := ""
+	if c.aghIP.IsValid() {
+		aghIP = c.aghIP.String()
+	}
 	return fmt.Sprintf(`agh_url: %s
+agh_ip: %s
 listen: %s
 report_client_info: %t
 client_id_from_mac: %t
@@ -164,7 +183,7 @@ agh_timeout: %s
 health_interval: %s
 health_domain: %s
 upgrade_repo: %s
-`, c.aghURL, c.listen, c.reportClient, c.clientIDFromMAC, c.autoActivate, c.wanInstances,
+`, c.aghURL, aghIP, c.listen, c.reportClient, c.clientIDFromMAC, c.autoActivate, c.wanInstances,
 		c.cacheSize, c.cacheMaxAge, c.aghTimeout, c.healthInterval, c.healthDomain, c.upgradeRepo)
 }
 
@@ -184,9 +203,10 @@ func parseAGHURL(s string) (*url.URL, error) {
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return nil, fmt.Errorf("expected http:// or https://")
 	}
-	// A host name would have to be resolved by DNS, which means by ourselves.
 	if _, err = netip.ParseAddr(u.Hostname()); err != nil {
-		return nil, fmt.Errorf("expected an IP address, not a host name")
+		if _, err = newQuery(u.Hostname(), typeA); err != nil || u.Hostname() == "" {
+			return nil, fmt.Errorf("invalid host name %q", u.Hostname())
+		}
 	}
 	u.Path = strings.TrimSuffix(u.Path, "/")
 	if u.Path == "" {

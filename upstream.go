@@ -45,9 +45,22 @@ func newDoH(url string, tr *http.Transport) *doh {
 	}}
 }
 
+// newAGH connects to agh_ip if it is set. The certificate is always verified against
+// the host in agh_url.
 func newAGH(c *config) *doh {
+	d := &net.Dialer{KeepAlive: 15 * time.Second}
+	dial := d.DialContext
+	if c.aghIP.IsValid() {
+		dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			_, port, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			return d.DialContext(ctx, network, net.JoinHostPort(c.aghIP.String(), port))
+		}
+	}
 	return newDoH(c.aghURL.String(), &http.Transport{
-		DialContext:         (&net.Dialer{KeepAlive: 15 * time.Second}).DialContext,
+		DialContext:         dial,
 		TLSHandshakeTimeout: 2 * time.Second,
 		MaxIdleConnsPerHost: 64,
 		IdleConnTimeout:     60 * time.Second,

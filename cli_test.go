@@ -24,6 +24,14 @@ func TestUpdateSettings(t *testing.T) {
 			t.Errorf("accepted: %q", bad)
 		}
 	}
+	// To a host name and back.
+	named, err := updateSettings(old, []string{"-agh-url=https://dns.example.com", "-agh-ip=10.0.0.1"})
+	if err != nil || !strings.Contains(named, "agh_url: https://dns.example.com\n") || !strings.HasSuffix(named, "agh_ip: 10.0.0.1\n") {
+		t.Errorf("%q %v", named, err)
+	}
+	if _, err := updateSettings(named, []string{"agh_url=http://10.0.0.1:3000", "agh_ip="}); err != nil {
+		t.Error(err)
+	}
 	path := filepath.Join(t.TempDir(), "x", "c.conf")
 	if err := setConfig(path, []string{"agh_url=http://10.0.0.1"}); err != nil {
 		t.Fatal(err)

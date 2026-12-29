@@ -19,6 +19,8 @@ client -> gateway (dnsmasq) -> adguard -> AdGuard Home (DoH over HTTP in the LAN
 - The IP of the gateway in `dns.trusted_proxies`, so that AGH uses the reported client IP.
 - The upstreams of AGH must not point to the gateway.
 
+For HTTPS with a host name, see [HTTPS](#https).
+
 ## Installation
 
 Run this as root on the gateway:
@@ -37,7 +39,7 @@ DNS and DHCP are interrupted for a few seconds because dnsmasq restarts.
 
 | Command | Effect |
 |---|---|
-| `install [-agh-url=http://IP:PORT]` | Save settings, set up the service, activate it in dnsmasq |
+| `install [-agh-url=http://IP:PORT] [-agh-ip=IP]` | Save settings, set up the service, activate it in dnsmasq |
 | `uninstall` | Remove the service and the dnsmasq entry. The binary and config stay |
 | `start`, `stop`, `restart` | Control the service. After `stop`, DNS works as it did without adguard |
 | `activate`, `deactivate` | Only add or remove the dnsmasq entry. Lasts until the service starts again, use `auto_activate` to make it permanent |
@@ -52,6 +54,21 @@ DNS and DHCP are interrupted for a few seconds because dnsmasq restarts.
 | `trial br3` | Test with this network only, until Ctrl+C. The UniFi dnsmasq is not touched |
 
 Config: `/data/adguard/adguard.conf`, see `adguard.conf.example`.
+
+## HTTPS
+
+HTTP with an IP is enough for most home networks. To encrypt the connection to AGH, use a host name and also set the IP, because `adguard` cannot resolve the name itself:
+
+```sh
+adguard install -agh-url=https://dns.example.com -agh-ip=<AGH IP>
+```
+
+- `adguard` connects to `agh_ip` and verifies the certificate against the name in `agh_url`. Without a port in the URL, 443 is used.
+- The certificate has to be issued by a CA that the gateway trusts, for example Let's Encrypt. If it is invalid or expired, all queries go to Quad9 unfiltered.
+- AGH can serve HTTPS itself (encryption settings) or run behind a reverse proxy. `http.doh.insecure_enabled` is only needed if the reverse proxy talks HTTP to AGH.
+- A reverse proxy has to pass on the `X-Real-IP` header it receives instead of overwriting it, and its IP has to be in `dns.trusted_proxies`. Otherwise AGH does not see the individual clients.
+
+Back to HTTP: `adguard config set agh_url=http://<AGH IP>:<PORT> agh_ip=`, then `adguard restart`.
 
 ## Behavior
 
@@ -97,7 +114,7 @@ The cache is off by default (`cache_size: 0`). AGH has its own cache, and with a
 ## Build and test
 
 ```sh
-CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w -X main.version=0.4.0" -o adguardhome-cli-linux-arm64 .
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w -X main.version=0.5.0" -o adguardhome-cli-linux-arm64 .
 go test -race ./...
 AGH_BIN=/path/AdGuardHome test/integration.sh   # root, real dnsmasq and AGH
 test/unifi.sh                                   # root, simulated UniFi gateway

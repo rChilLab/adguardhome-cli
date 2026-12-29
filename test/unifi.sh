@@ -27,10 +27,11 @@ for i in 2 3; do
 done
 for a in 9.9.9.9 149.112.112.112 10.0.0.10; do ip addr add $a/32 dev lo; done
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=dns.quad9.net \
-  -addext subjectAltName=DNS:dns.quad9.net -keyout $B/k.pem -out $B/c.pem 2>/dev/null
+  -addext subjectAltName=DNS:dns.quad9.net,DNS:agh.test -keyout $B/k.pem -out $B/c.pem 2>/dev/null
 export SSL_CERT_FILE=$B/c.pem
 $B/fakedoh 9 9.9.9.9:443 $B/c.pem $B/k.pem >$B/quad9.log 2>&1 &
 $B/fakedoh 1 10.0.0.10:3000 >$B/agh.log 2>&1 &
+$B/fakedoh 3 10.0.0.10:443 $B/c.pem $B/k.pem >$B/aghtls.log 2>&1 &
 # Upstream of the ISP, answers with .8
 dnsmasq -k -C /dev/null --listen-address=127.0.0.9 --bind-interfaces --no-resolv --no-hosts --address=/#/192.0.2.8 --user=root --pid-file= &
 
@@ -149,6 +150,15 @@ sed -n 's/^ExecStart=//p' /etc/systemd/system/adguard-rescue.service | sed 's/\$
 ok "rescue after crash" 192.0.2.8 "$(wait_q c2 10.0.2 192.0.2.8 10)"
 ok "rescue restores files" "" "$(diff -r $B/D0 $D; diff -r $B/H0 $H)"
 $A start; ok "start again" 192.0.2.1 "$(wait_q c2 10.0.2 192.0.2.1)"; sleep 2
+
+echo "== HTTPS with a host name"
+$A install -agh-url=https://agh.test -agh-ip=10.0.0.10; ok "install with host name" 0 $?
+ok "AGH over HTTPS" 192.0.2.3 "$(wait_q c2 10.0.2 192.0.2.3)"; q c3 10.0.3 tls.test >/dev/null
+ok "AGH sees client over HTTPS" 1 "$(grep -c '^tls.test.*realip="10.0.3.50"' $B/aghtls.log)"
+$A config set agh_url=https://wrong.test >/dev/null; $A restart
+ok "wrong certificate: Quad9" 192.0.2.9 "$(wait_q c2 10.0.2 192.0.2.9)"
+$A config set agh_url=http://10.0.0.10:3000 agh_ip= >/dev/null; $A restart
+ok "back to HTTP with IP" 192.0.2.1 "$(wait_q c2 10.0.2 192.0.2.1)"; sleep 2
 
 echo "== uninstall"
 $A uninstall; ok "uninstall" 0 $?

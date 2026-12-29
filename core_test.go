@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/binary"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -54,8 +55,8 @@ func clientQuery(t testing.TB, name string, ip netip.Addr, mac net.HardwareAddr,
 }
 
 type seen struct {
-	path, realIP string
-	body         []byte
+	path, realIP, host string
+	body               []byte
 }
 
 // upstream is a controllable DoH server.
@@ -81,7 +82,7 @@ func (u *upstream) take() []seen {
 func (u *upstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	u.mu.Lock()
-	u.reqs = append(u.reqs, seen{r.URL.Path, r.Header.Get("X-Real-IP"), body})
+	u.reqs = append(u.reqs, seen{r.URL.Path, r.Header.Get("X-Real-IP"), r.Host, body})
 	respond, rcode, last, n := u.respond, u.rcode, u.last, max(u.pad, 1)
 	u.mu.Unlock()
 	if respond != nil {
@@ -113,7 +114,8 @@ type env struct {
 	addr    string
 }
 
-func start(t *testing.T, tweak func(*config)) *env {
+// start runs the proxy. The CA of tlsAGH, if given, is trusted for AGH.
+func start(t *testing.T, tweak func(*config), tlsAGH ...*httptest.Server) *env {
 	t.Helper()
 	e := &env{agh: &upstream{last: 1}, fb: &upstream{last: 9}}
 	e.aghSrv = httptest.NewServer(e.agh)
@@ -137,7 +139,13 @@ func start(t *testing.T, tweak func(*config)) *env {
 		RootCAs: fbSrv.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs,
 	}
 	log := slog.New(slog.DiscardHandler)
-	e.res = newResolver(cfg, newAGH(cfg), fb, log)
+	agh := newAGH(cfg)
+	for _, s := range tlsAGH {
+		agh.client.Transport.(*http.Transport).TLSClientConfig = &tls.Config{
+			RootCAs: s.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs,
+		}
+	}
+	e.res = newResolver(cfg, agh, fb, log)
 	srv, err := listen(cfg, e.res, log)
 	if err != nil {
 		t.Fatal(err)
@@ -347,6 +355,34 @@ func TestFallbackRejectsWrongCert(t *testing.T) {
 	}
 }
 
+func TestAGHWithHostName(t *testing.T) {
+	agh := &upstream{last: 7}
+	srv := httptest.NewTLSServer(agh) // the certificate is valid for example.com
+	t.Cleanup(srv.Close)
+	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
+	for host, want := range map[string]byte{"example.com": 7, "wrong.test": 9} {
+		t.Run(host, func(t *testing.T) {
+			e := start(t, func(c *config) {
+				if err := errors.Join(c.set("agh_url", "https://"+host+":"+port), c.set("agh_ip", "127.0.0.1")); err != nil {
+					t.Fatal(err)
+				}
+			}, srv)
+			if got := last(ask(t, "udp", e.addr, clientQuery(t, "a.test", testIP, testMAC, 1232))); got != want {
+				t.Errorf("answer from %d", got)
+			}
+			got := find(agh.take(), "a.test")
+			if want == 9 {
+				if got != nil {
+					t.Error("query sent in spite of a wrong certificate")
+				}
+				eventually(t, "switch to fallback", e.res.down.Load)
+			} else if got == nil || got.realIP != "10.1.2.3" || got.host != host+":"+port {
+				t.Errorf("AGH saw %+v", got)
+			}
+		})
+	}
+}
+
 func TestTruncation(t *testing.T) {
 	e := start(t, nil)
 	e.agh.set(func() { e.agh.pad = 200 })
@@ -498,6 +534,8 @@ func TestConfig(t *testing.T) {
 		"", "agh_url: http://nas.local", "agh_url: ftp://1.2.3.4", "nonsense",
 		"agh_url: http://1.2.3.4\nlisten: 0.0.0.0:53", "agh_url: http://1.2.3.4\nreport_cleint_info: true",
 		"agh_url: http://1.2.3.4\nagh_timeout: 1h",
+		"agh_url: https://dns.example.com", "agh_url: https://dns.example.com\nagh_ip: nas",
+		"agh_url: https://1.2.3.4\nagh_ip: 1.2.3.4", "agh_url: https://\nagh_ip: 1.2.3.4",
 	} {
 		if _, err := parseConfig(strings.NewReader(bad)); err == nil {
 			t.Errorf("accepted: %q", bad)
