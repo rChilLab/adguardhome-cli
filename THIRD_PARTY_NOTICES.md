@@ -2,7 +2,7 @@
 
 adguardhome-cli does not contain source code from other projects. The command names and
 their help texts follow the [NextDNS CLI](https://github.com/nextdns/nextdns), and so does the
-way it hooks into dnsmasq on UniFi OS. The NextDNS CLI is published under this license:
+way it hooks into dnsmasq and finds device names on UniFi OS. The NextDNS CLI is published under this license:
 
 ```text
 MIT License

@@ -28,6 +28,7 @@ type config struct {
 	reportClient    bool
 	clientIDFromMAC bool
 	wanInstances    bool
+	unifiNames      bool
 	autoActivate    bool
 	cacheSize       int
 	cacheMaxAge     time.Duration
@@ -41,6 +42,7 @@ func defaultConfig() *config {
 	return &config{
 		listen:         netip.MustParseAddrPort("127.0.0.1:5354"),
 		reportClient:   true,
+		unifiNames:     true,
 		autoActivate:   true,
 		cacheMaxAge:    5 * time.Minute,
 		aghTimeout:     2 * time.Second,
@@ -119,6 +121,8 @@ func (c *config) set(key, val string) (err error) {
 		c.clientIDFromMAC, err = strconv.ParseBool(val)
 	case "wan_instances":
 		c.wanInstances, err = strconv.ParseBool(val)
+	case "unifi_names":
+		c.unifiNames, err = strconv.ParseBool(val)
 	case "upgrade_repo":
 		c.upgradeRepo = val
 		if val != "" && !repoPattern.MatchString(val) {
@@ -192,13 +196,14 @@ report_client_info: %t
 client_id_from_mac: %t
 auto_activate: %t
 wan_instances: %t
+unifi_names: %t
 cache_size: %d
 cache_max_age: %s
 agh_timeout: %s
 health_interval: %s
 health_domain: %s
 upgrade_repo: %s
-`, c.aghURL, connectIP, backupURL, c.listen, c.reportClient, c.clientIDFromMAC, c.autoActivate, c.wanInstances,
+`, c.aghURL, connectIP, backupURL, c.listen, c.reportClient, c.clientIDFromMAC, c.autoActivate, c.wanInstances, c.unifiNames,
 		c.cacheSize, c.cacheMaxAge, c.aghTimeout, c.healthInterval, c.healthDomain, c.upgradeRepo)
 }
 

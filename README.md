@@ -49,7 +49,7 @@ DNS and DHCP are interrupted for a few seconds because dnsmasq restarts.
 | `status`, `log [-f]` | State with the URL of the current upstream, and log |
 | `config [list]`, `config set key=value`, `config edit` | Show or change the config, then `restart` |
 | `upgrade [-y] [<file>]` | Check the GitHub releases of `upgrade_repo` for a newer version and install it after asking. `-y` skips the question, for example in scripts. With a file, install that file |
-| `discovered` | Devices with IP, MAC, number of queries and name from the DHCP leases, since the service started |
+| `discovered` | Devices with IP, MAC, number of queries and name from DHCP or UniFi, since the service started |
 | `cache-stats`, `cache-keys` | Show the cache |
 | `trace`, `arp`, `ndp`, `version`, `run` | Same as in the NextDNS CLI |
 | `check [-client-ip 10.0.2.50]` | Query AGH, the backup address and the fallback once |
@@ -87,6 +87,16 @@ adguard restart
 - The address has to contain an IP. It needs the [AGH settings](#requirements-in-adguard-home) for direct access, including the IP of the gateway in `dns.trusted_proxies`.
 - With `http://`, queries in the LAN are not encrypted while the backup is in use. Without a backup address, they go to Quad9 instead, encrypted but unfiltered.
 
+## Device names
+
+AGH asks the gateway for the names of its clients. dnsmasq answers with the names from DHCP. For all other devices, `adguard` answers with the name given in UniFi or, without one, with the name that the device has sent.
+
+- In AGH, enter the IP of the gateway under "Private reverse DNS servers" and turn on the reverse resolving of client addresses. AGH remembers results for a while, so new names can take some time to appear.
+- The names are read from the local UniFi database every 5 minutes, read-only and without a password. Other data is not read, and the names only leave the gateway as answers to reverse lookups from your network.
+- Spaces and special characters are replaced: "Living Room TV" becomes `Living-Room-TV`.
+- Default names that UniFi only shows in its interface are not in the database. Give such devices a name in UniFi.
+- To turn this off: `adguard config set unifi-names=false`, then `adguard restart`.
+
 ## Behavior
 
 With a backup address, "AGH" in this table means both addresses: Quad9 is only used if neither works.
@@ -100,7 +110,7 @@ With a backup address, "AGH" in this table means both addresses: Quad9 is only u
 | AGH and Quad9 answer SERVFAIL (no internet) | Stays with AGH, internal rewrites keep working |
 | AGH drops the query (blocked client) | REFUSED, no fallback |
 | AGH returns an HTTP error | SERVFAIL until the health check switches over |
-| Reverse lookup of a private IP | NXDOMAIN, never forwarded |
+| Reverse lookup of a private IP | [Device name](#device-names) or NXDOMAIN, never forwarded |
 
 - A newly built message without EDNS options is forwarded. The IP and MAC only go to AGH, by header and path, and never to Quad9.
 - There is no list of networks or VLANs. New VLANs work automatically.

@@ -24,6 +24,7 @@ type resolver struct {
 	log      *slog.Logger
 	cache    *cache
 	clients  clients
+	names    unifiNames
 
 	level  atomic.Int32 // index in agh that is in use, len(agh) = fallback
 	lastOK atomic.Int64 // last usable answer from agh[0], UnixNano
@@ -40,7 +41,7 @@ func (r *resolver) down() bool { return int(r.level.Load()) >= len(r.agh) }
 // resolve answers q. It always returns a response.
 func (r *resolver) resolve(ctx context.Context, q *query) []byte {
 	if isPrivateReverse(q.name) {
-		return q.reply(rcodeNXDomain)
+		return r.reverse(q)
 	}
 	r.clients.note(q)
 	if resp := r.cache.get(q); resp != nil {

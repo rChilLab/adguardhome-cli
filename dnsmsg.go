@@ -25,6 +25,7 @@ const (
 
 	typeA   = 1
 	typeSOA = 6
+	typePTR = 12
 	typeOPT = 41
 	classIN = 1
 

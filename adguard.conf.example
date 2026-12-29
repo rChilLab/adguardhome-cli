@@ -27,6 +27,9 @@ auto_activate: true
 # Also integrate into the per-WAN dnsmasq instances (policy-based routes).
 wan_instances: false
 
+# Answer reverse lookups with the device names from UniFi.
+unifi_names: true
+
 # Cache per device, e.g. 10MB. 0 = off.
 cache_size: 0
 cache_max_age: 5m

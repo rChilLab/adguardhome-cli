@@ -113,8 +113,20 @@ type instance struct {
 	ownFile    bool
 }
 
+// options is our dnsmasq config. Because of bogus-priv, dnsmasq only passes on
+// reverse lookups for private addresses if there is a server for the zone. It still
+// answers itself if it knows the name from DHCP.
 func (in *integration) options() string {
-	return fmt.Sprintf("no-resolv\nserver=127.0.0.1#%d\nadd-mac\nadd-subnet=32,128\n", in.port)
+	return fmt.Sprintf("no-resolv\nserver=127.0.0.1#%d\nserver=/%s/127.0.0.1#%[1]d\nadd-mac\nadd-subnet=32,128\n", in.port, strings.Join(clientZones(), "/"))
+}
+
+// clientZones are the reverse zones of the private networks that clients can be in.
+func clientZones() []string {
+	zones := []string{"10.in-addr.arpa", "168.192.in-addr.arpa", "c.f.ip6.arpa", "d.f.ip6.arpa"}
+	for i := 16; i < 32; i++ {
+		zones = append(zones, fmt.Sprintf("%d.172.in-addr.arpa", i))
+	}
+	return zones
 }
 
 func (in *integration) main() instance { return instance{"main", in.mainEntry, true} }

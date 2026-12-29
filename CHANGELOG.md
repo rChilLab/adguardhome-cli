@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.0
+
+- New: devices without a DHCP name appear in AdGuard Home and in `adguard discovered` with their name from UniFi. See [Device names](https://github.com/rChilLab/adguardhome-cli#device-names).
+
 ## 0.7.0
 
 - New: `adguard upgrade` shows the installed and the latest version and asks before it installs anything. `adguard upgrade -y` does not ask. Without a terminal, `-y` is required.

@@ -77,6 +77,12 @@ esac
 exec /usr/sbin/dnsmasq "${args[@]}"
 S
 chmod +x $B/bin/dnsmasq
+# UniFi database with names for the clients
+cat >$B/bin/psql <<S
+#!/bin/sh
+echo '{"mac":"$(ip netns exec c3 cat /sys/class/net/eth0/address)","name":"Living Room TV","hostname":"tv"}'
+S
+chmod +x $B/bin/psql; mkdir -p /run/postgresql; touch /run/postgresql/.s.PGSQL.5434
 mainpid() { cat /run/dnsmasq-main.pid; }
 
 if [ "${PART:-0}" != 3 ]; then ok "baseline" 192.0.2.8 "$(q c2 10.0.2)"; P0=$(mainpid); fi
@@ -120,6 +126,10 @@ ok "network 2" 192.0.2.1 "$(wait_q c2 10.0.2 192.0.2.1)"; ok "network 3" 192.0.2
 ok "AGH sees network 3" 1 "$(grep -c '^n3.test.*realip="10.0.3.50"' $B/agh.log)"
 ok "not sent to Quad9" 0 "$(grep -c '^n3.test' $B/quad9.log)"
 P1=$(mainpid); sleep 6; ok "no further restart" $P1 "$(mainpid)"
+ok "UniFi name in reverse lookup" Living-Room-TV. "$(q c2 10.0.2 50.3.0.10.in-addr.arpa PTR)"
+ok "UniFi name in discovered" 1 "$(adguard discovered | grep -c '^10.0.3.50 .*Living Room TV$')"
+ok "unknown address" 1 "$(ip netns exec c2 dig @10.0.2.1 +tries=1 -x 10.0.3.99 | grep -c NXDOMAIN)"
+ok "reverse lookups not forwarded" 0 "$(cat $B/agh.log $B/quad9.log | grep -c in-addr.arpa)"
 echo "$(date +%s) 02:00:00:00:00:99 10.0.3.50 testdevice *" >/run/dnsmasq.lease
 adguard status
 ok "discovered" testdevice "$(adguard discovered | awk '$1=="10.0.3.50"{print $NF}')"
