@@ -83,11 +83,13 @@ func runMain(args []string, out io.Writer) error {
 	case "ndp":
 		return runTool(out, "ip", "-6", "neigh", "show")
 	case "upgrade":
+		yes := fs.Bool("y", false, "upgrade without asking")
+		fs.Parse(args)
 		repo := ""
 		if cfg, err := loadConfig(*path); err == nil {
 			repo = cfg.upgradeRepo
 		}
-		return upgrade(repo, args, out)
+		return upgrade(repo, fs.Args(), *yes, out)
 	case "uninstall":
 		return uninstall(newIntegration(unifiPaths, 0, false, slog.Default()), out)
 	case "activate", "deactivate", "discovered", "cache-stats", "cache-keys", "trace":

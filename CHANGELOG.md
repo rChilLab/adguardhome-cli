@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.0
+
+- New: `adguard upgrade` shows the installed and the latest version and asks before it installs anything. `adguard upgrade -y` does not ask. Without a terminal, `-y` is required.
+- Changed: `adguard upgrade` no longer replaces a newer version with an older release.
+
 ## 0.6.0
 
 - New: optional `agh_backup_url`, a second address of AdGuard Home that is used before Quad9. See [Backup address](https://github.com/rChilLab/adguardhome-cli#backup-address).

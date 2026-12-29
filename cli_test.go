@@ -1,9 +1,9 @@
 package main
 
 import (
-	"context"
 	"crypto/sha256"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -79,13 +79,13 @@ func TestUpstreamAddress(t *testing.T) {
 	}
 }
 
-func TestFetchRelease(t *testing.T) {
-	bin, sums := "new binary", ""
+func TestCheckRelease(t *testing.T) {
+	tag, bin, sums := "v2.0.0", "new binary", ""
 	mux := http.NewServeMux()
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 	mux.HandleFunc("/repos/o/r/releases/latest", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprintf(w, `{"tag_name":"v2.0","assets":[{"name":"adguardhome-cli-linux-%s","browser_download_url":"%s/bin"},{"name":"SHA256SUMS","browser_download_url":"%s/sums"}]}`, runtime.GOARCH, srv.URL, srv.URL)
+		fmt.Fprintf(w, `{"tag_name":"%s","assets":[{"name":"adguardhome-cli-linux-%s","browser_download_url":"%s/bin"},{"name":"SHA256SUMS","browser_download_url":"%s/sums"}]}`, tag, runtime.GOARCH, srv.URL, srv.URL)
 	})
 	mux.HandleFunc("/bin", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, bin) })
 	mux.HandleFunc("/sums", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, sums) })
@@ -94,15 +94,36 @@ func TestFetchRelease(t *testing.T) {
 	defer func() { githubAPI = old }()
 
 	sums = fmt.Sprintf("%x  adguardhome-cli-linux-%s\n", sha256.Sum256([]byte(bin)), runtime.GOARCH)
-	if b, err := fetchRelease(context.Background(), "o/r", "1.0"); err != nil || string(b) != bin {
-		t.Errorf("%q %v", b, err)
+	for _, tc := range []struct {
+		current       string
+		answer        bool
+		asked, loaded bool
+	}{
+		{"1.9.9", true, true, true},
+		{"1.9.9", false, true, false},
+		{"dev", true, true, true},
+		{"2.0.0", true, false, false},
+		{"2.0.1", true, false, false},
+		{"10.0.0", true, false, false},
+	} {
+		asked := false
+		out := new(strings.Builder)
+		b, err := checkRelease("o/r", tc.current, func(string, io.Writer) (bool, error) {
+			asked = true
+			return tc.answer, nil
+		}, out)
+		if err != nil || asked != tc.asked || (string(b) == bin) != tc.loaded || !strings.Contains(out.String(), "Latest:    2.0.0\n") {
+			t.Errorf("%+v: asked %v, %q %v\n%s", tc, asked, b, err, out)
+		}
 	}
-	if b, err := fetchRelease(context.Background(), "o/r", "2.0"); err != nil || b != nil {
-		t.Errorf("current version: %q %v", b, err)
-	}
+	yes := func(string, io.Writer) (bool, error) { return true, nil }
 	bin = "tampered"
-	if _, err := fetchRelease(context.Background(), "o/r", "1.0"); err == nil {
+	if _, err := checkRelease("o/r", "1.0.0", yes, io.Discard); err == nil {
 		t.Error("accepted a wrong checksum")
+	}
+	tag = "nightly"
+	if _, err := checkRelease("o/r", "1.0.0", yes, io.Discard); err == nil {
+		t.Error("accepted an unexpected tag")
 	}
 }
 
