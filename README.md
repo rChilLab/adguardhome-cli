@@ -16,17 +16,53 @@ client -> gateway (dnsmasq) -> adguard -> AdGuard Home (DoH over HTTP in the LAN
                                   `-> fallback: Quad9 over DoH
 ```
 
-## Requirements in AdGuard Home
+## Requirements
+
+On the gateway:
+
+- A UniFi gateway with an arm64 processor.
+- SSH is enabled: in UniFi under **Settings > Control Plane > Console**, check **SSH** and set a password ([Ubiquiti help](https://help.ui.com/hc/en-us/articles/204909374)).
+- Content Filtering is disabled in UniFi, because it intercepts DNS queries itself.
+- The NextDNS CLI is not installed.
+
+### Requirements in AdGuard Home
 
 - `http.doh.insecure_enabled: true`, so that AGH accepts DoH over HTTP. Do not expose this port to the internet.
-- The IP of the gateway in `dns.trusted_proxies`, so that AGH uses the reported client IP.
+- The IP of the gateway in `dns.trusted_proxies`, so that AGH uses the reported client IP. Use the IP of the gateway in the network of AGH.
 - The upstreams of AGH must not point to the gateway.
+
+The first two are set in `AdGuardHome.yaml`. Stop AGH before you edit the file, otherwise it overwrites your changes. Only change these lines and keep the rest:
+
+```yaml
+http:
+  doh:
+    insecure_enabled: true
+dns:
+  trusted_proxies:
+    - 127.0.0.0/8
+    - ::1/128
+    - 192.168.1.1   # IP of the gateway
+```
+
+Before AGH 0.107.74, the first setting is called `allow_unencrypted_doh` and is in the `tls` section.
 
 For HTTPS with a host name, see [HTTPS](#https).
 
 ## Installation
 
-Run this as root on the gateway:
+Connect to the gateway with `ssh root@<gateway IP>` and run:
+
+```sh
+sh -c "$(curl -fsSL https://raw.githubusercontent.com/rChilLab/adguardhome-cli/main/install.sh)"
+```
+
+The [script](install.sh) checks the device, downloads the latest release, verifies its checksum, asks for the address of AGH and runs `adguard install`. DNS and DHCP are interrupted for a few seconds because dnsmasq restarts. Run it again to repair or update an installation, the settings are kept.
+
+Without questions, for example in scripts: put `AGH_URL=http://<AGH IP>:<PORT>` in front of the command.
+
+### Manual installation
+
+If you do not want to run a script from the internet as root:
 
 ```sh
 mkdir -p /data/adguard && cd /data/adguard
@@ -35,8 +71,6 @@ curl -fLO https://github.com/rChilLab/adguardhome-cli/releases/latest/download/S
 sha256sum -c SHA256SUMS && mv adguardhome-cli-linux-arm64 adguard && chmod 755 adguard
 /data/adguard/adguard install -agh-url=http://<AGH IP>:<PORT>
 ```
-
-DNS and DHCP are interrupted for a few seconds because dnsmasq restarts.
 
 ## Commands
 
@@ -124,7 +158,8 @@ The cache is off by default (`cache_size: 0`). AGH has its own cache, and with a
 
 - Entry: `/run/dnsmasq.dhcp.conf.d/adguard.conf`. dnsmasq is then terminated and UniFi restarts it.
 - `dnsmasq --test` validates the config first. If dnsmasq does not restart or stops answering, the entry is removed again.
-- `install` first tests dnsmasq with the entry in isolation and aborts if it crashes.
+- `install` checks AGH and Quad9 first. It aborts if AGH does not answer and only warns if Quad9 does not.
+- It then tests dnsmasq with the entry in isolation and aborts if it crashes.
 - The entry is checked every 5 seconds and added again if it is missing.
 - If dnsmasq restarts 3 times in 2 minutes with an unchanged UniFi config, the entry is removed. The next attempt follows after 5 minutes, then at increasing intervals.
 - If the service fails to start 5 times in 60 seconds, `adguard-rescue.service` removes the entry.
@@ -148,6 +183,7 @@ go test -race ./...
 AGH_BIN=/path/AdGuardHome test/integration.sh   # root, real dnsmasq and AGH
 test/unifi.sh                                   # root, simulated UniFi gateway
 PART=3 test/unifi.sh                            # simulated reboot
+PART=4 test/unifi.sh                            # install.sh
 ```
 
 To release a new version, raise the number in `VERSION` and add a section to `CHANGELOG.md`. After the merge to `main`, a [workflow](.github/workflows/release.yml) runs the tests, builds the binary and publishes the release with the files that `upgrade` needs: `adguardhome-cli-linux-arm64` and `SHA256SUMS`. Without a new number, nothing is released.

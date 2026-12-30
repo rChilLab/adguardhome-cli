@@ -80,7 +80,13 @@ func preflight(ctx context.Context, exe string, res *resolver, out io.Writer) er
 	if active("nextdns") {
 		return errors.New("the NextDNS CLI is running, please uninstall it first")
 	}
-	return runCheck(ctx, res, "", out)
+	err := runCheck(ctx, res, "", out)
+	if errors.Is(err, errFallbackDown) {
+		// AGH works, so this is no reason to abort.
+		fmt.Fprintln(out, "Warning: Quad9 does not answer. If AdGuard Home fails, there is no DNS until Quad9 can be reached.")
+		return nil
+	}
+	return err
 }
 
 func install(ctx context.Context, conf string, res *resolver, in *integration, out io.Writer) error {

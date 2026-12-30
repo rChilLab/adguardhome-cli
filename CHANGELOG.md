@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.0
+
+- New: installation with a single command. See [Installation](https://github.com/rChilLab/adguardhome-cli#installation).
+- Changed: `adguard install` only warns if Quad9 does not answer. AdGuard Home still has to answer.
+
 ## 0.8.2
 
 - Changed: new help text, grouped by topic.

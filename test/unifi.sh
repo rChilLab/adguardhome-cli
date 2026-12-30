@@ -2,8 +2,8 @@
 # Test of the dnsmasq integration on a simulated UniFi gateway: own mount and
 # network namespace, UniFi paths below /run, dnsmasq is restarted after exit as
 # on UniFi OS, and systemctl is replaced by a script.
-# PART=1 (trial, diagnose), PART=2 (install) and PART=3 (boot) can run in
-# parallel. Without PART, 1 and 2 run.
+# PART=1 (trial, diagnose), PART=2 (install), PART=3 (boot) and PART=4 (install.sh)
+# can run in parallel. Without PART, 1 and 2 run.
 # Needs root, iproute2, iptables, dnsmasq, dig, openssl and go.
 set -u
 cd "$(dirname "$0")/.."
@@ -29,7 +29,7 @@ for a in 9.9.9.9 149.112.112.112 10.0.0.10; do ip addr add $a/32 dev lo; done
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=dns.quad9.net \
   -addext subjectAltName=DNS:dns.quad9.net,DNS:agh.test -keyout $B/k.pem -out $B/c.pem 2>/dev/null
 export SSL_CERT_FILE=$B/c.pem
-$B/fakedoh 9 9.9.9.9:443 $B/c.pem $B/k.pem >$B/quad9.log 2>&1 &
+$B/fakedoh 9 9.9.9.9:443 $B/c.pem $B/k.pem >$B/quad9.log 2>&1 & QUAD9=$!
 $B/fakedoh 1 10.0.0.10:3000 >$B/agh.log 2>&1 &
 $B/fakedoh 3 10.0.0.10:443 $B/c.pem $B/k.pem >$B/aghtls.log 2>&1 &
 # Upstream of the ISP, answers with .8
@@ -182,6 +182,40 @@ echo "== uninstall"
 $A uninstall; ok "uninstall" 0 $?
 ok "DNS as before" 192.0.2.8 "$(q c2 10.0.2)"
 ok "files as before" "" "$(diff -r $B/D0 $D; diff -r $B/H0 $H; ls -A /etc/systemd/system /usr/local/bin | grep adguard; ls -d /run/adguard 2>/dev/null)"
+fi
+if [ "${PART:-0}" = 4 ]; then
+echo "== install.sh, Quad9 is down"
+kill $QUAD9; rm -rf /data/adguard; mkdir $B/rel
+printf '#!/bin/sh\necho aarch64\n' >$B/bin/uname
+# Serves the release from $B/rel: curl ... -o <file> <url>
+cat >$B/bin/curl <<S
+#!/bin/sh
+while [ "\$1" != -o ]; do shift; done
+cp "$B/rel/\${3##*/}" "\$2"
+S
+chmod +x $B/bin/uname $B/bin/curl
+cp $B/adguard $B/rel/adguardhome-cli-linux-arm64
+(cd $B/rel && sha256sum adguardhome-cli-linux-arm64 >SHA256SUMS)
+run_script() { setsid "$@" sh -c "$(cat install.sh)" >$B/script.log 2>&1 </dev/null; }
+typed() { printf "$1" | command script -qec 'sh -c "$(cat install.sh)"' /dev/null >$B/script.log 2>&1; }
+echo tampered >>$B/rel/adguardhome-cli-linux-arm64
+run_script env AGH_URL=http://10.0.0.10:3000; ok "wrong checksum refused" "1 1 " "$? $(grep -c 'wrong checksum' $B/script.log) $(ls -A /data/adguard)"
+cp $B/adguard $B/rel/adguardhome-cli-linux-arm64
+mkdir /run/dnsfilter; touch /run/dnsfilter/dnsfilter
+run_script env AGH_URL=http://10.0.0.10:3000; ok "Content Filtering refused" "1 1" "$? $(grep -c 'Content Filtering' $B/script.log)"; rm -r /run/dnsfilter
+run_script env; ok "no terminal, no address" "1 1" "$? $(grep -c 'set AGH_URL' $B/script.log)"
+run_script env AGH_URL=http://10.0.0.11:3000; ok "wrong address refused" "1 192.0.2.8" "$? $(q c2 10.0.2)"
+rm /data/adguard/adguard.conf
+typed 'ftp://x\n1\n10.0.0.10:3000\n'; ok "install with typed address" 0 $?
+cat $B/script.log
+ok "only a warning about Quad9" 1 "$(grep -c 'Warning: Quad9' $B/script.log)"
+ok "DNS through AGH" 192.0.2.1 "$(wait_q c2 10.0.2 192.0.2.1)"
+$A config set cache-size=1MB >/dev/null
+typed '\n'; ok "run again with Enter" "0 1 1" "$? $(grep -c '^agh_url: http://10.0.0.10:3000$' /data/adguard/adguard.conf) $(grep -c '^cache_size: 1MB' /data/adguard/adguard.conf)"
+run_script env; ok "run again without a terminal" 0 $?
+typed 'https://agh.test\n10.0.0.10\n'; ok "host name asks for the IP" "0 192.0.2.3" "$? $(wait_q c2 10.0.2 192.0.2.3)"
+ok "no temporary files left" "adguard adguard.conf adguard.old" "$(echo $(ls -A /data/adguard))"
+$A uninstall >/dev/null; ok "uninstall again" "0 192.0.2.8" "$? $(wait_q c2 10.0.2 192.0.2.8 10)"
 fi
 if [ "${PART:-0}" = 3 ]; then
 echo "== boot"
