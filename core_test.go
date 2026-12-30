@@ -619,3 +619,26 @@ func FuzzMessages(f *testing.F) {
 		}
 	})
 }
+
+func TestRunCheck(t *testing.T) {
+	for _, tc := range []struct {
+		agh, fallback uint16
+		want          string
+	}{
+		{0, 0, ""},
+		{0, rcodeServFail, errFallbackDown.Error()},
+		{rcodeServFail, 0, "check failed"},
+		{rcodeServFail, rcodeServFail, "check failed"},
+	} {
+		e := start(t, nil)
+		e.agh.set(func() { e.agh.rcode = tc.agh })
+		e.fb.set(func() { e.fb.rcode = tc.fallback })
+		got := ""
+		if err := runCheck(context.Background(), e.res, "", io.Discard); err != nil {
+			got = err.Error()
+		}
+		if got != tc.want {
+			t.Errorf("%+v: got %q", tc, got)
+		}
+	}
+}

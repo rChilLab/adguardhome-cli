@@ -204,6 +204,9 @@ func runTool(out io.Writer, name string, args ...string) error {
 	return cmd.Run()
 }
 
+// errFallbackDown means that every address of AGH works, but Quad9 does not.
+var errFallbackDown = errors.New("the fallback Quad9 does not answer")
+
 func runCheck(ctx context.Context, res *resolver, clientIP string, out io.Writer) error {
 	q, err := newQuery(res.cfg.healthDomain, typeA)
 	if err != nil {
@@ -214,7 +217,7 @@ func runCheck(ctx context.Context, res *resolver, clientIP string, out io.Writer
 			return err
 		}
 	}
-	failed := false
+	aghFailed, fallbackFailed := false, false
 	type target struct {
 		name string
 		ask  func(context.Context, *query) ([]byte, error)
@@ -229,19 +232,27 @@ func runCheck(ctx context.Context, res *resolver, clientIP string, out io.Writer
 		start := time.Now()
 		resp, err := t.ask(ctx, q)
 		took := time.Since(start).Round(time.Millisecond)
+		if err != nil || rcodeOf(resp) == rcodeServFail {
+			if t.name == "Fallback" {
+				fallbackFailed = true
+			} else {
+				aghFailed = true
+			}
+		}
 		switch {
 		case err != nil:
-			failed = true
 			fmt.Fprintf(out, "%-13s FAILED  %v\n", t.name, err)
 		case rcodeOf(resp) == rcodeServFail:
-			failed = true
 			fmt.Fprintf(out, "%-13s FAILED  SERVFAIL (%s)\n", t.name, took)
 		default:
 			fmt.Fprintf(out, "%-13s OK      rcode %d (%s)\n", t.name, rcodeOf(resp), took)
 		}
 	}
-	if failed {
-		return fmt.Errorf("check failed")
+	switch {
+	case aghFailed:
+		return errors.New("check failed")
+	case fallbackFailed:
+		return errFallbackDown
 	}
 	return nil
 }
