@@ -6,7 +6,7 @@ DNS client for UniFi gateways and a self-hosted [AdGuard Home](https://github.co
 >
 > UniFi OS does not officially support this kind of integration. A firmware update can change or break it. If you contact Ubiquiti support, run `adguard uninstall` first.
 
-Tested on a UniFi Dream Machine Pro with UniFi OS 6.0.19.
+Tested on a UniFi Dream Machine Pro with UniFi OS 6.0.19 and 6.1.13. For other versions and models, see [Compatibility](#compatibility).
 
 Developed with AI assistance.
 
@@ -20,7 +20,7 @@ client -> gateway (dnsmasq) -> adguard -> AdGuard Home (DoH over HTTP in the LAN
 
 On the gateway:
 
-- A UniFi gateway with an arm64 processor.
+- A UniFi gateway with an arm64 processor and UniFi OS 4.3 or later, see [Compatibility](#compatibility).
 - SSH is enabled: in UniFi under **Settings > Control Plane > Console**, check **SSH** and set a password ([Ubiquiti help](https://help.ui.com/hc/en-us/articles/204909374)).
 - Content Filtering is disabled in UniFi, because it intercepts DNS queries itself.
 - The NextDNS CLI is not installed.
@@ -47,6 +47,37 @@ dns:
 Before AGH 0.107.74, the first setting is called `allow_unencrypted_doh` and is in the `tls` section.
 
 For HTTPS with a host name, see [HTTPS](#https).
+
+## Compatibility
+
+Only combinations marked as tested have been tried on a real device. "Expected" means that the known requirements (arm64 and the dnsmasq directories) should be met, but it has not been confirmed.
+
+| UniFi OS | Status | Reason |
+|---|---|---|
+| 6.1.13 | **Tested** on the UDM Pro | Updated from 6.0.19, the service kept working. The `adguard` command was missing until 0.9.1, see [Known limitations](#known-limitations) |
+| 6.0.19 | **Tested** on the UDM Pro | |
+| 4.3 to 6.1, other versions | Expected | Uses the dnsmasq directories that `adguard` needs, [since 4.3](https://github.com/nextdns/nextdns/blob/master/router/ubios/setup.go) |
+| 4.2 and older | Not supported | Different dnsmasq directories. `install` aborts without changing dnsmasq |
+
+| Gateway | Status |
+|---|---|
+| UDM Pro | **Tested** with UniFi OS 6.0.19 and 6.1.13 |
+| UDM, UDM SE, UDM Pro Max, UDM Beast | Expected |
+| UDR, UDR7, UX7 | Expected |
+| UCG Ultra, UCG Max, UCG Fiber | Expected |
+| EFG | Expected |
+| UXG Lite, UXG Max, UXG Fiber, UXG Enterprise | Expected, but without [names from UniFi](#device-names), because UniFi Network does not run on the gateway. Names from DHCP still work |
+| UX, UXG Pro | Unknown |
+| USG, USG Pro | Not supported, they do not run UniFi OS |
+
+The version of UniFi OS is shown by `ubnt-device-info firmware`. To try another combination without touching the UniFi dnsmasq, follow the [manual installation](#manual-installation), but replace the last line with this test of a single network:
+
+```sh
+./adguard config set agh-url=http://<AGH IP>:<PORT>
+./adguard trial br0
+```
+
+If it works or fails for you, please [open an issue](https://github.com/rChilLab/adguardhome-cli/issues) with the model and the version, so that this list can be updated.
 
 ## Installation
 
@@ -169,7 +200,7 @@ The cache is off by default (`cache_size: 0`). AGH has its own cache, and with a
 
 ## Known limitations
 
-- It has not been tested whether the service survives a firmware update. If it does not, run `/data/adguard/adguard install` again.
+- A firmware update removes the link `/usr/local/bin/adguard`. The service adds it again when it starts (since 0.9.1). With older versions, the service keeps running, but the command is only available as `/data/adguard/adguard`. If the service itself is missing after an update, run `/data/adguard/adguard install` again.
 - The dnsmasq of UniFi OS 6.0.19 crashes on queries without the Ubiquiti option `bind-to-device`. `main.conf` sets it, and so does `trial`.
 - If AGH takes longer than `agh_timeout`, Quad9 answers this one query unfiltered.
 - `upgrade` only supports public repositories.
