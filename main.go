@@ -179,6 +179,7 @@ func runMain(args []string, out io.Writer) error {
 	ctl := &controller{res: res}
 	if *attach {
 		in.enabled = cfg.autoActivate
+		restoreLink(log)
 		ctl.in = in
 	}
 	if name == "run" {

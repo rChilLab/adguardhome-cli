@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.1
+
+- Fixed: after a firmware update, the `adguard` command was missing. The service now restores it when it starts.
+- New: list of compatible UniFi OS versions and gateways. See [Compatibility](https://github.com/rChilLab/adguardhome-cli#compatibility).
+
 ## 0.9.0
 
 - New: installation with a single command. See [Installation](https://github.com/rChilLab/adguardhome-cli#installation).

@@ -6,7 +6,7 @@ DNS client for UniFi gateways and a self-hosted [AdGuard Home](https://github.co
 >
 > UniFi OS does not officially support this kind of integration. A firmware update can change or break it. If you contact Ubiquiti support, run `adguard uninstall` first.
 
-Tested on a UniFi Dream Machine Pro with UniFi OS 6.0.19. For other versions and models, see [Compatibility](#compatibility).
+Tested on a UniFi Dream Machine Pro with UniFi OS 6.0.19 and 6.1.13. For other versions and models, see [Compatibility](#compatibility).
 
 Developed with AI assistance.
 
@@ -54,14 +54,14 @@ Only combinations marked as tested have been tried on a real device. "Expected" 
 
 | UniFi OS | Status | Reason |
 |---|---|---|
-| 6.1.x | Not tested | Newer than the tested version |
+| 6.1.13 | **Tested** on the UDM Pro | Updated from 6.0.19, the service kept working. The `adguard` command was missing until 0.9.1, see [Known limitations](#known-limitations) |
 | 6.0.19 | **Tested** on the UDM Pro | |
-| 4.3 to 6.0, other versions | Expected | Uses the dnsmasq directories that `adguard` needs, [since 4.3](https://github.com/nextdns/nextdns/blob/master/router/ubios/setup.go) |
+| 4.3 to 6.1, other versions | Expected | Uses the dnsmasq directories that `adguard` needs, [since 4.3](https://github.com/nextdns/nextdns/blob/master/router/ubios/setup.go) |
 | 4.2 and older | Not supported | Different dnsmasq directories. `install` aborts without changing dnsmasq |
 
 | Gateway | Status |
 |---|---|
-| UDM Pro | **Tested** with UniFi OS 6.0.19 |
+| UDM Pro | **Tested** with UniFi OS 6.0.19 and 6.1.13 |
 | UDM, UDM SE, UDM Pro Max, UDM Beast | Expected |
 | UDR, UDR7, UX7 | Expected |
 | UCG Ultra, UCG Max, UCG Fiber | Expected |
@@ -200,7 +200,7 @@ The cache is off by default (`cache_size: 0`). AGH has its own cache, and with a
 
 ## Known limitations
 
-- It has not been tested whether the service survives a firmware update. If it does not, run `/data/adguard/adguard install` again.
+- A firmware update removes the link `/usr/local/bin/adguard`. The service adds it again when it starts (since 0.9.1). With older versions, the service keeps running, but the command is only available as `/data/adguard/adguard`. If the service itself is missing after an update, run `/data/adguard/adguard install` again.
 - The dnsmasq of UniFi OS 6.0.19 crashes on queries without the Ubiquiti option `bind-to-device`. `main.conf` sets it, and so does `trial`.
 - If AGH takes longer than `agh_timeout`, Quad9 answers this one query unfiltered.
 - `upgrade` only supports public repositories.

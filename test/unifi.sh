@@ -228,6 +228,8 @@ systemctl start adguard; sleep 7
 ok "waits without dnsmasq" "1 0" "$(systemctl is-active adguard && echo 1) $(grep -c level=ERROR $B/svc.log)"
 mv $B/D1 $D; mv $B/H1 $H; supervise main --conf-dir=$H/ &
 ok "activated after boot" 192.0.2.1 "$(wait_q c2 10.0.2 192.0.2.1)"
+# A firmware update deletes the link, the units and /data stay.
+ok "adguard command restored" $A "$(readlink /usr/local/bin/adguard)"
 sleep 1
 # UniFi changes its config and restarts dnsmasq several times while booting.
 for i in 1 2 3 4; do echo "# $i" >>$H/shared.conf; kill $(mainpid); sleep 5.5; done

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -136,6 +137,18 @@ func linkBinary(exe string) error {
 		return fmt.Errorf("%s not created: %w", linkPath, err)
 	}
 	return nil
+}
+
+// restoreLink adds the link again when the service starts. A firmware update keeps
+// /data and /etc/systemd/system, but not /usr/local/bin.
+func restoreLink(log *slog.Logger) {
+	exe, err := os.Executable()
+	if err == nil {
+		err = linkBinary(exe)
+	}
+	if err != nil {
+		log.Warn("adguard command not available without its path", "err", err)
+	}
 }
 
 func waitLoaded(ctx context.Context, in *integration, out io.Writer) error {
